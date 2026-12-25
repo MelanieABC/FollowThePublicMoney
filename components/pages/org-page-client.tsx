@@ -40,9 +40,12 @@ import { fetchOrgFinancialProfile } from "@/lib/data/open-budget"
 import { detectRedFlags } from "@/lib/data/red-flags"
 import type { OrgFinancialProfile } from "@/lib/data/types-extended"
 import type { IRS990Profile } from "@/lib/data/irs990"
+import type { EntityForensicDossier } from "@/lib/data/entity-forensic-dossier"
+import { computeOrgForensicIndex } from "@/lib/data/forensic-metrics"
 import { FinancialProfile } from "@/components/org/financial-profile"
 import { RedFlagsPanel } from "@/components/org/red-flags-panel"
 import { GovSupportsPanel } from "@/components/org/gov-supports-panel"
+import { OrgForensicAuditSection } from "@/components/forensic/org-forensic-audit-section"
 import type { GovSupportSummary } from "@/lib/data/gov-supports"
 
 function OrganizationContent() {
@@ -57,23 +60,30 @@ function OrganizationContent() {
   const [financialProfile, setFinancialProfile] = useState<OrgFinancialProfile | null>(null)
   const [govSupports, setGovSupports] = useState<GovSupportSummary | null>(null)
   const [irs990Profile, setIrs990Profile] = useState<IRS990Profile | null>(null)
+  const [dossier, setDossier] = useState<EntityForensicDossier | null>(null)
+  const [dossierSourceMode, setDossierSourceMode] = useState<string | null>(null)
 
   // Fetch organization details from verified official registries
   useEffect(() => {
     async function load() {
       setIsLoading(true)
 
-      const [details, financial, govSupportsRes] = await Promise.all([
+      const [details, financial, govSupportsRes, entityProfileRes] = await Promise.all([
         fetchOrganizationByNumber(orgId),
         fetchOrgFinancialProfile(orgId),
         fetch(`/api/gov-supports?orgNumber=${orgId}`).then((r) =>
           r.ok ? r.json() : { summary: null }
+        ),
+        fetch(`/api/entity-profile?id=${encodeURIComponent(orgId)}`).then((r) =>
+          r.ok ? r.json() : { dossier: null, sourceMode: null }
         ),
       ])
 
       setOrg(details)
       setFinancialProfile(financial)
       setGovSupports(govSupportsRes.summary ?? null)
+      setDossier(entityProfileRes.dossier ?? null)
+      setDossierSourceMode(entityProfileRes.sourceMode ?? null)
 
       const lookupName = details?.englishName || details?.name || financial?.name || ""
       if (lookupName) {
@@ -97,6 +107,11 @@ function OrganizationContent() {
   const orgDonations = useMemo(() => {
     return donations.filter((d) => d.recipientOrgNumber === orgId)
   }, [donations, orgId])
+
+  const orgForensicProfile = useMemo(() => {
+    if (orgDonations.length === 0) return null
+    return computeOrgForensicIndex(orgDonations).get(orgId) ?? null
+  }, [orgDonations, orgId])
 
   // Compute stats
   const stats = useMemo(() => {
@@ -295,6 +310,18 @@ function OrganizationContent() {
           },
         ] as SourceInfo[]} />
       </div>
+
+      {/* Unified Forensic Metrics & Official Evidence Trail */}
+      <OrgForensicAuditSection
+        orgId={orgId}
+        profile={orgForensicProfile}
+        activeYearsCount={stats?.years.length ?? 0}
+        financialProfile={financialProfile}
+        govSupports={govSupports}
+        dossier={dossier}
+        dossierSourceMode={dossierSourceMode}
+        locale={locale}
+      />
 
       {/* Red Flags */}
       <RedFlagsPanel flags={computedRedFlags} />

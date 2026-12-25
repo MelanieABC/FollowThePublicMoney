@@ -185,7 +185,7 @@ export const VERIFIED_FINDINGS: VerifiedFinding[] = [
       "הטכניון €31.5M)\n" +
       "· 15.3% — 40 חברות בע\"מ, בעיקר מענקי חדשנות\n" +
       "· 0.8% — מרחבי מספרים אחרים\n" +
-      "· **0.4% — שתי עמותות בלבד, €906,654**\n\n" +
+      "· 0.4% — שתי עמותות בלבד, €906,654\n\n" +
       "ב-2024 אותו דפוס: 0.2% בלבד (שלוש עמותות, €317,868).\n\n" +
       "כלומר המרשם אינו מכסה את רוב הכסף הציבורי האירופי שנכנס לישראל — לא בגלל " +
       "אי-דיווח, אלא מפני שרוב הכסף הזה אינו בתחולתו.",
@@ -198,7 +198,7 @@ export const VERIFIED_FINDINGS: VerifiedFinding[] = [
       "€50.2M, Weizmann €49.9M, Technion €31.5M)\n" +
       "· 15.3% — 40 limited companies, mostly innovation grants\n" +
       "· 0.8% — other id ranges\n" +
-      "· **0.4% — just two NGOs, €906,654**\n\n" +
+      "· 0.4% — just two NGOs, €906,654\n\n" +
       "2024 shows the same pattern: 0.2% (three NGOs, €317,868).\n\n" +
       "So the register does not cover most European public money entering Israel — not because of " +
       "non-filing, but because most of that money falls outside its scope.",

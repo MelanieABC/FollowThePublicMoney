@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { useLocale } from "@/lib/i18n/locale-context"
+import { useData } from "@/lib/data/data-provider"
+import { computeStandardizationAudit } from "@/lib/data/forensic-metrics"
 import { cn, formatCurrency, formatNumber } from "@/lib/utils"
 import { getCountryLabel, getCountryFlag } from "@/lib/data/countries"
 import { exportToCSV } from "@/lib/csv-export"
@@ -115,8 +117,14 @@ type SortField = "totalAmountILS" | "aliases" | "donationCount"
 
 export default function EntityUnificationPage() {
   const { locale, isRTL } = useLocale()
+  const { donations } = useData()
   const isHe = locale === "he"
   const localeStr = isHe ? "he-IL" : "en-US"
+
+  const standardizationAudit = useMemo(
+    () => (donations.length > 0 ? computeStandardizationAudit(donations) : null),
+    [donations]
+  )
 
   // Main state
   const [activeTab, setActiveTab] = useState<TabMode>("disambiguation")
@@ -305,6 +313,60 @@ export default function EntityUnificationPage() {
       </FadeInSection>
 
       <TableDisclaimer />
+
+      {/* Live Standardization Coverage & Official Type Audit Strip */}
+      {standardizationAudit && (
+        <FadeInSection index={1} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Card className="p-3.5">
+            <p className="text-[11px] text-muted-foreground">
+              {isHe ? "כיסוי סטנדרטיזציה (לפי ₪)" : "Standardization Coverage (ILS)"}
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-emerald-400">
+              {standardizationAudit.coverageByAmountPct.toFixed(1)}%
+            </p>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {isHe
+                ? `${standardizationAudit.coverageByRowsPct.toFixed(1)}% מהשורות ממופות לכלל מפורש`
+                : `${standardizationAudit.coverageByRowsPct.toFixed(1)}% of rows matched to explicit rules`}
+            </p>
+          </Card>
+          <Card className="p-3.5">
+            <p className="text-[11px] text-muted-foreground">
+              {isHe ? "אי-אחידות בסיווג הרשמי (data.gov.il)" : "Official Register Type Discrepancy"}
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-amber-300">
+              {standardizationAudit.officialTypeAudit.inconsistentRowPct.toFixed(1)}%
+            </p>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {isHe
+                ? `${standardizationAudit.officialTypeAudit.inconsistentDonorCount.toLocaleString(localeStr)} כתיבים עם יותר מסיווג רשמי אחד`
+                : `${standardizationAudit.officialTypeAudit.inconsistentDonorCount.toLocaleString(localeStr)} spellings with multiple official types`}
+            </p>
+          </Card>
+          <Card className="p-3.5">
+            <p className="text-[11px] text-muted-foreground">
+              {isHe ? "מדינות וגופי-אם ממלכתיים" : "Parent State / Supranational Rollups"}
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-sky-400">
+              {standardizationAudit.parentRollups.length}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {isHe ? "ללא איחוד שגוי של קרנות עצמאיות" : "Independent foundations kept distinct"}
+            </p>
+          </Card>
+          <Card className="p-3.5">
+            <p className="text-[11px] text-muted-foreground">
+              {isHe ? "שורות ללא כלל (שמורות גולמיות)" : "Unmatched Rows (Preserved Verbatim)"}
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-neutral-200">
+              {standardizationAudit.unmatchedRowCount.toLocaleString(localeStr)}
+            </p>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {fmt(standardizationAudit.unmatchedAmountILS)}
+            </p>
+          </Card>
+        </FadeInSection>
+      )}
 
       {/* ── LIVE INTERACTIVE DONOR CHECKER ── */}
       <FadeInSection index={1} className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-5 space-y-4">

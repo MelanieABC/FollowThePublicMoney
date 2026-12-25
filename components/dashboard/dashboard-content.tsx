@@ -12,6 +12,7 @@ import { CountryDistribution } from "@/components/charts/country-distribution"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FindingsPanel } from "@/components/dashboard/findings-panel"
 import { MoneySummary } from "@/components/dashboard/money-summary"
+import { StandardizationAuditPanel } from "@/components/dashboard/standardization-audit-panel"
 import { DonationsTable } from "@/components/data/donations-table"
 import { FadeInSection, MotionCardWrapper } from "@/components/ui/motion-primitives"
 import { exportToCSV } from "@/lib/csv-export"
@@ -298,6 +299,7 @@ export function DashboardContent() {
           live dataset finishes loading. */}
       <MoneySummary />
       <FindingsPanel />
+      <StandardizationAuditPanel donations={donations} />
 
       {/* Stats cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

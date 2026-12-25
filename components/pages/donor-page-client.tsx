@@ -6,6 +6,8 @@ import Link from "next/link"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
+import { computeDonorForensicIndex } from "@/lib/data/forensic-metrics"
+import { DonorAuditTrailSection } from "@/components/forensic/donor-audit-trail-section"
 import { getCountryLabel, getCountryFlag } from "@/lib/data/countries"
 import { DonationsTable } from "@/components/data/donations-table"
 import { DonationTrends } from "@/components/charts/donation-trends"
@@ -34,7 +36,6 @@ import {
   Users,
   Fingerprint,
   Network,
-  Upload,
 } from "lucide-react"
 
 function DonorContent() {
@@ -43,7 +44,7 @@ function DonorContent() {
   const { donations, isLoading } = useData()
   const { locale, isRTL } = useLocale()
 
-  const donorId = params.id as string
+  const donorId = decodeURIComponent(params.id as string)
 
   // Get canonical entity info
   const entityInfo = CANONICAL_ENTITIES[donorId]
@@ -52,6 +53,11 @@ function DonorContent() {
   const donorDonations = useMemo(() => {
     return donations.filter((d) => d.donorId === donorId)
   }, [donations, donorId])
+
+  const donorForensicProfile = useMemo(() => {
+    if (donorDonations.length === 0) return null
+    return computeDonorForensicIndex(donorDonations).get(donorId) ?? null
+  }, [donorDonations, donorId])
 
   // Compute stats
   const stats = useMemo(() => {
@@ -223,6 +229,9 @@ function DonorContent() {
           },
         ] as SourceInfo[]} />
       </div>
+
+      {/* Standardization Audit Trail, Official Type Comparison & Verbatim Spellings */}
+      <DonorAuditTrailSection profile={donorForensicProfile} locale={locale} />
 
       {/* Stats */}
       {stats && (
