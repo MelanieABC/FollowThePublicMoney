@@ -26,8 +26,8 @@ export function Header() {
   const formattedTime = formatFreshness(fetchedAt, isRTL)
   const sourceLabel = isSnapshot
     ? isRTL
-      ? "תמונת מצב Supabase"
-      : "Supabase Snapshot"
+      ? "נתונים רשמיים · data.gov.il"
+      : "Official data · data.gov.il"
     : isRTL
       ? "מרשם רשמי חי"
       : "Live Registry"

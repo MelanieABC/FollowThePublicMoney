@@ -56,59 +56,56 @@ function FindingCard({ finding, index }: { finding: VerifiedFinding; index: numb
 
   const body = he ? finding.bodyHe : finding.bodyEn
   const caveat = he ? finding.caveatHe : finding.caveatEn
+  const firstParagraph = body.split("\n\n")[0] ?? body
 
   return (
     <MotionCardWrapper index={index} liftPx={2}>
-      <article className="rounded-xl border border-border bg-card overflow-hidden transition-[border-color,box-shadow] duration-200 hover:border-neutral-600 hover:shadow-xl hover:shadow-black/40">
-        <div className="p-5">
+      <article className="rounded-xl border border-border bg-card overflow-hidden transition-[border-color,box-shadow] duration-200 hover:border-neutral-600 hover:shadow-lg hover:shadow-black/30">
+        <div className="p-4 sm:p-5">
           <div className="flex items-start justify-between gap-4 flex-wrap">
-            <div className="min-w-0 flex-1">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-                  conf.className
-                )}
-              >
-                <ConfIcon className="h-3 w-3 shrink-0" />
-                {he ? conf.he : conf.en}
-              </span>
-              <h3 className="mt-2.5 text-lg font-semibold leading-snug">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                    conf.className
+                  )}
+                >
+                  <ConfIcon className="h-3 w-3 shrink-0" />
+                  {he ? conf.he : conf.en}
+                </span>
+              </div>
+              <h3 className="text-base font-semibold leading-snug text-white">
                 {he ? finding.titleHe : finding.titleEn}
               </h3>
+              {!open && (
+                <p className="text-xs leading-relaxed text-muted-foreground line-clamp-2">
+                  {firstParagraph}
+                </p>
+              )}
             </div>
-            {/* Deliberately not a hero figure. A view gets exactly one of those,
-                and it belongs to MoneySummary — five competing large numbers left
-                the reader unable to tell which one mattered. */}
-            <div className="text-end shrink-0">
-              <div className="text-xl font-semibold tracking-tight tabular-nums">
+
+            <div className="flex sm:flex-col items-center sm:items-end gap-3 sm:gap-1.5 shrink-0">
+              <div className="text-lg font-semibold tracking-tight tabular-nums text-white">
                 {formatHeadline(finding.headline, locale)}
               </div>
+              <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-[rgb(18,18,18)] px-2.5 py-1 text-xs font-medium text-blue-400 hover:text-blue-300 hover:border-blue-500/40 transition-colors"
+              >
+                {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {open
+                  ? he
+                    ? "סגור"
+                    : "Close"
+                  : he
+                    ? "קרא פירוט ומקורות"
+                    : "Read details & sources"}
+              </button>
             </div>
           </div>
-
-          {/* Paragraphs are separated by blank lines in the source text. */}
-          <div className="mt-3 space-y-2 text-sm leading-relaxed text-muted-foreground">
-            {body.split("\n\n").map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
-          </div>
-
-          {/* The caveat is part of the finding, not fine print — same weight as
-              the body, visually marked so it cannot be skimmed past. */}
-          {caveat && (
-            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200/90">
-              {caveat}
-            </p>
-          )}
-
-          <button
-            onClick={() => setOpen(!open)}
-            aria-expanded={open}
-            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-          >
-            {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            {he ? "מקורות ושיטת החישוב" : "Sources and method"}
-          </button>
         </div>
 
         <AnimatePresence initial={false}>
@@ -118,37 +115,53 @@ function FindingCard({ finding, index }: { finding: VerifiedFinding; index: numb
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.18, ease: EASE_SETTLE }}
-              className="border-t border-border bg-muted/30 px-5 py-4 space-y-3"
+              className="border-t border-border bg-muted/25 px-4 sm:px-5 py-4 space-y-3"
             >
-              <div>
-                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {he ? "מקורות" : "Sources"}
-                </div>
-                <ul className="mt-1.5 space-y-1">
-                  {finding.sources.map((s, i) => (
-                    <li key={i} className="text-sm">
-                      {s.url ? (
-                        <a
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-primary hover:underline"
-                        >
-                          {s.label}
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </a>
-                      ) : (
-                        s.label
-                      )}
-                    </li>
-                  ))}
-                </ul>
+              <div className="space-y-2 text-sm leading-relaxed text-muted-foreground">
+                {body.split("\n\n").map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
               </div>
-              <div>
-                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {he ? "איך חושב" : "Method"}
+
+              {caveat && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs sm:text-sm text-amber-200/90">
+                  {caveat}
+                </p>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/60">
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {he ? "מקורות" : "Sources"}
+                  </div>
+                  <ul className="mt-1.5 space-y-1">
+                    {finding.sources.map((s, i) => (
+                      <li key={i} className="text-xs sm:text-sm">
+                        {s.url ? (
+                          <a
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-blue-400 hover:underline"
+                          >
+                            {s.label}
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        ) : (
+                          s.label
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">{finding.method}</p>
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {he ? "איך חושב" : "Method"}
+                  </div>
+                  <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                    {finding.method}
+                  </p>
+                </div>
               </div>
             </motion.div>
           )}
@@ -163,17 +176,19 @@ export function FindingsPanel() {
   const he = locale === "he"
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <div>
-        <h2 className="text-xl font-bold">{he ? "ממצאים" : "Findings"}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h2 className="text-lg font-semibold text-white">
+          {he ? "ממצאים מרכזיים מהנתונים" : "Key Findings from the Data"}
+        </h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {he
-            ? "כל ממצא מגיע ממקור ציבורי רשמי, עם הנתון כפי שדווח ועם שיטת החישוב. מה שהנתונים אינם יכולים לקבוע — כתוב במפורש."
-            : "Every finding comes from an official public source, shown as reported and with its method. Where the data cannot settle a question, that is stated."}
+            ? "כל ממצא מבוסס על מקור רשמי וניתן לפתיחה לפירוט מלא, סייגים ומקורות."
+            : "Every finding is grounded in official sources — expand any row for full details, caveats, and links."}
         </p>
       </div>
 
-      <div className="grid gap-4">
+      <div className="grid gap-3">
         {VERIFIED_FINDINGS.map((f, idx) => (
           <FindingCard key={f.id} finding={f} index={idx} />
         ))}

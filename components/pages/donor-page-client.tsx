@@ -120,6 +120,22 @@ function DonorContent() {
 
   return (
     <div className="p-4 sm:p-6 space-y-6" dir={isRTL ? "rtl" : "ltr"}>
+      {/* Breadcrumb navigation */}
+      <nav
+        aria-label={he ? "ניווט מיקום" : "Breadcrumb"}
+        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+      >
+        <Link href="/" className="hover:text-white transition-colors">
+          {he ? "ראשי" : "Home"}
+        </Link>
+        <span aria-hidden="true">{isRTL ? "←" : "→"}</span>
+        <Link href="/donors" className="hover:text-white transition-colors">
+          {he ? "מי מממן" : "Who Funds"}
+        </Link>
+        <span aria-hidden="true">{isRTL ? "←" : "→"}</span>
+        <span className="text-neutral-200 font-medium truncate max-w-[260px]">{donorName}</span>
+      </nav>
+
       {/* Header */}
       <div className="flex items-start gap-4">
         <button
@@ -248,11 +264,21 @@ function DonorContent() {
         <div className="grid gap-6 lg:grid-cols-2">
           <DonationTrends data={stats.byYear} />
           <Card>
-            <CardHeader>
-              <CardTitle>{he ? "לאילו עמותות הועבר הכסף" : "Top Recipient Organizations"}</CardTitle>
-              <CardDescription>
-                {he ? "לפי סכום תרומות מצטבר" : "By cumulative reported amount"}
-              </CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-3">
+              <div>
+                <CardTitle>{he ? "לאילו עמותות הועבר הכסף" : "Top Recipient Organizations"}</CardTitle>
+                <CardDescription>
+                  {he ? "לפי סכום תרומות מצטבר" : "By cumulative reported amount"}
+                </CardDescription>
+              </div>
+              <Link
+                href={`/organizations?donor=${encodeURIComponent(donorId)}`}
+                className="text-xs font-medium text-emerald-400 hover:text-emerald-300 shrink-0"
+              >
+                {he
+                  ? `הצג את כל ${stats.uniqueOrgs} העמותות ברשימה ←`
+                  : `View all ${stats.uniqueOrgs} NGOs →`}
+              </Link>
             </CardHeader>
             <CardContent>
               <div className="space-y-2">

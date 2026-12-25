@@ -253,11 +253,18 @@ export interface ParentStateRollup {
   rawVariantCount: number
   organs: {
     id: string
+    donorId: string
     nameHe: string
     nameEn: string
     agency?: string
     amountILS: number
     donationCount: number
+  }[]
+  topRecipients: {
+    orgNumber: string
+    orgName: string
+    amountILS: number
+    sharePct: number
   }[]
 }
 
@@ -440,10 +447,11 @@ export function computeStandardizationAudit(donations: Donation[]): Standardizat
       totalAmountILS: number
       donationCount: number
       recipients: Set<string>
+      recipientTotals: Map<string, { orgNumber: string; orgName: string; amountILS: number }>
       rawVariants: Set<string>
       organs: Map<
         string,
-        { id: string; nameHe: string; nameEn: string; agency?: string; amountILS: number; donationCount: number }
+        { id: string; donorId: string; nameHe: string; nameEn: string; agency?: string; amountILS: number; donationCount: number }
       >
     }
   >()
@@ -487,6 +495,7 @@ export function computeStandardizationAudit(donations: Donation[]): Standardizat
           totalAmountILS: 0,
           donationCount: 0,
           recipients: new Set<string>(),
+          recipientTotals: new Map(),
           rawVariants: new Set<string>(),
           organs: new Map(),
         }
@@ -494,8 +503,16 @@ export function computeStandardizationAudit(donations: Donation[]): Standardizat
       }
       grp.totalAmountILS += d.amountILS
       grp.donationCount += 1
-      if (d.recipientOrgNumber || d.recipientOrganization) {
-        grp.recipients.add(d.recipientOrgNumber || d.recipientOrganization)
+      const recKey = d.recipientOrgNumber || d.recipientOrganization
+      if (recKey) {
+        grp.recipients.add(recKey)
+        const recAcc = grp.recipientTotals.get(recKey) ?? {
+          orgNumber: d.recipientOrgNumber || recKey,
+          orgName: d.recipientOrganization || recKey,
+          amountILS: 0,
+        }
+        recAcc.amountILS += d.amountILS
+        grp.recipientTotals.set(recKey, recAcc)
       }
       const normRaw = normalizeFunderName(d.rawDonorName || d.donorName)
       if (normRaw) grp.rawVariants.add(normRaw)
@@ -505,6 +522,7 @@ export function computeStandardizationAudit(donations: Donation[]): Standardizat
       const organNameEn = parent.funderRule?.nameEn ?? (d.donorNameEn || d.donorName)
       const organAcc = grp.organs.get(organId) ?? {
         id: organId,
+        donorId: d.donorId || organId,
         nameHe: organNameHe,
         nameEn: organNameEn,
         agency: parent.funderRule?.agency,
@@ -554,6 +572,18 @@ export function computeStandardizationAudit(donations: Donation[]): Standardizat
       recipientCount: g.recipients.size,
       rawVariantCount: g.rawVariants.size,
       organs: Array.from(g.organs.values()).sort((a, b) => b.amountILS - a.amountILS),
+      topRecipients: Array.from(g.recipientTotals.values())
+        .sort((a, b) => b.amountILS - a.amountILS)
+        .slice(0, 5)
+        .map((r) => ({
+          orgNumber: r.orgNumber,
+          orgName: r.orgName,
+          amountILS: r.amountILS,
+          sharePct:
+            g.totalAmountILS > 0
+              ? Math.round((r.amountILS / g.totalAmountILS) * 1000) / 10
+              : 0,
+        })),
     }))
     .sort((a, b) => b.totalAmountILS - a.totalAmountILS)
 
@@ -681,6 +711,13 @@ export interface OrgForensicProfile {
   topDonorNameHe: string | null
   topDonorNameEn: string | null
   topDonorSharePct: number
+  topDonors: {
+    donorId: string
+    nameHe: string
+    nameEn: string
+    amountILS: number
+    sharePct: number
+  }[]
   donorHHI: number
   yoySpike: YoYSpikeFinding | null
   uniqueRawDonorVariants: number
@@ -791,6 +828,16 @@ export function computeOrgForensicIndex(donations: Donation[]): Map<string, OrgF
       topDonorNameHe: top?.[1].nameHe ?? null,
       topDonorNameEn: top?.[1].nameEn ?? null,
       topDonorSharePct,
+      topDonors: donorEntries.slice(0, 5).map(([donorId, info]) => ({
+        donorId,
+        nameHe: info.nameHe,
+        nameEn: info.nameEn,
+        amountILS: info.amount,
+        sharePct:
+          headlineTotalILS > 0
+            ? Math.round((info.amount / headlineTotalILS) * 1000) / 10
+            : 0,
+      })),
       donorHHI,
       yoySpike,
       uniqueRawDonorVariants: rawVariants.size,
@@ -827,6 +874,12 @@ export interface DonorForensicProfile {
   topRecipientOrgNumber: string | null
   topRecipientName: string | null
   topRecipientSharePct: number
+  topRecipients: {
+    orgNumber: string
+    orgName: string
+    amountILS: number
+    sharePct: number
+  }[]
   recipientHHI: number
   rawVariants: DonorRawVariantStat[]
   officialTypesReported: string[]
@@ -943,6 +996,15 @@ export function computeDonorForensicIndex(donations: Donation[]): Map<string, Do
       topRecipientOrgNumber: topRec?.orgNumber ?? null,
       topRecipientName: topRec?.name ?? null,
       topRecipientSharePct,
+      topRecipients: recipients.slice(0, 5).map((r) => ({
+        orgNumber: r.orgNumber,
+        orgName: r.name,
+        amountILS: r.amount,
+        sharePct:
+          headlineTotalILS > 0
+            ? Math.round((r.amount / headlineTotalILS) * 1000) / 10
+            : 0,
+      })),
       recipientHHI,
       rawVariants,
       officialTypesReported,

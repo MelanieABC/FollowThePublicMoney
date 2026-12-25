@@ -1,50 +1,125 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { Suspense, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Card } from "@/components/ui/card"
-import { FadeInSection, MotionCardWrapper } from "@/components/ui/motion-primitives"
+import { FadeInSection } from "@/components/ui/motion-primitives"
 import { cn, formatCurrency, formatNumber } from "@/lib/utils"
 import { excludeStructuralOutliers } from "@/lib/data/concentration"
-import { computeOrgForensicIndex } from "@/lib/data/forensic-metrics"
 import {
-  Building2,
+  computeOrgForensicIndex,
+  resolveParentEntity,
+} from "@/lib/data/forensic-metrics"
+import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
+import { FUNDER_RULES } from "@/lib/data/funder-unification"
+import {
   Search,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   AlertCircle,
   AlertTriangle,
   TrendingUp,
+  ArrowLeft,
+  X,
 } from "lucide-react"
 import { CardDisclaimer } from "@/components/legal/legal-components"
 
 type SimpleFilter = "all" | "single-donor" | "yoy-spike" | "review-rows"
+type SortBy = "amount" | "dependency" | "donors"
+
+const VALID_FILTERS: SimpleFilter[] = ["all", "single-donor", "yoy-spike", "review-rows"]
+const FUNDER_RULE_BY_ID = new Map(FUNDER_RULES.map((r) => [r.id, r]))
+
+function parseFilterParam(raw: string | null): SimpleFilter {
+  if (raw && VALID_FILTERS.includes(raw as SimpleFilter)) return raw as SimpleFilter
+  return "all"
+}
 
 function OrganizationsContent() {
   const { donations, isLoading, error } = useData()
   const { locale, isRTL } = useLocale()
+  const searchParams = useSearchParams()
+  const router = useRouter()
   const he = locale === "he"
   const localeStr = he ? "he-IL" : "en-US"
 
-  const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
-  const [filter, setFilter] = useState<SimpleFilter>("all")
-  const [includeOutliers, setIncludeOutliers] = useState(false)
-  const pageSize = 21
+  const parentParam = searchParams.get("parent")?.trim() || null
+  const donorParam = searchParams.get("donor")?.trim() || null
+  const filterParam = parseFilterParam(searchParams.get("filter"))
+  const qParam = searchParams.get("q") ?? ""
 
-  const activeDonations = useMemo(
+  const [search, setSearch] = useState(qParam)
+  const [filter, setFilter] = useState<SimpleFilter>(filterParam)
+  const [sortBy, setSortBy] = useState<SortBy>("amount")
+  const [includeOutliers, setIncludeOutliers] = useState(false)
+  const [expandedOrg, setExpandedOrg] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const pageSize = 25
+
+  // Sync local filter/search when navigating via links (e.g. home entry doors or /donors cross-links)
+  useEffect(() => {
+    setFilter(filterParam)
+    setPage(1)
+    setExpandedOrg(null)
+  }, [filterParam, parentParam, donorParam])
+
+  useEffect(() => {
+    if (qParam) setSearch(qParam)
+  }, [qParam])
+
+  // Base pool respecting outlier toggle
+  const outlierFiltered = useMemo(
     () => (includeOutliers ? donations : excludeStructuralOutliers(donations)),
     [donations, includeOutliers]
   )
 
-  const orgProfiles = useMemo(() => {
-    return Array.from(computeOrgForensicIndex(activeDonations).values()).sort(
-      (a, b) => b.headlineTotalILS - a.headlineTotalILS
-    )
-  }, [activeDonations])
+  // Context filter by ?parent=<id> or ?donor=<id>
+  const contextDonations = useMemo(() => {
+    if (parentParam) {
+      return outlierFiltered.filter((d) => resolveParentEntity(d).parentId === parentParam)
+    }
+    if (donorParam) {
+      return outlierFiltered.filter((d) => d.donorId === donorParam)
+    }
+    return outlierFiltered
+  }, [outlierFiltered, parentParam, donorParam])
+
+  const contextLabel = useMemo(() => {
+    if (parentParam) {
+      const rule = FUNDER_RULE_BY_ID.get(parentParam)
+      if (rule) return he ? rule.nameHe : rule.nameEn
+      const canon = CANONICAL_ENTITIES[parentParam]
+      if (canon) return he ? canon.nameHe : canon.nameEn
+      return parentParam
+    }
+    if (donorParam) {
+      const canon = CANONICAL_ENTITIES[donorParam]
+      if (canon) return he ? canon.nameHe : canon.nameEn
+      const first = contextDonations[0]
+      if (first) return he ? first.donorNameHe || first.donorName : first.donorNameEn || first.donorName
+      return donorParam
+    }
+    return null
+  }, [parentParam, donorParam, contextDonations, he])
+
+  const baseTotalILS = useMemo(
+    () =>
+      Array.from(computeOrgForensicIndex(outlierFiltered).values()).reduce(
+        (s, o) => s + o.headlineTotalILS,
+        0
+      ),
+    [outlierFiltered]
+  )
+
+  const orgProfiles = useMemo(
+    () => Array.from(computeOrgForensicIndex(contextDonations).values()),
+    [contextDonations]
+  )
 
   const filtered = useMemo(() => {
     let result = orgProfiles
@@ -56,7 +131,11 @@ function OrganizationsContent() {
           org.orgName.toLowerCase().includes(q) ||
           org.orgNumber.includes(q) ||
           (org.topDonorNameHe?.toLowerCase().includes(q) ?? false) ||
-          (org.topDonorNameEn?.toLowerCase().includes(q) ?? false)
+          (org.topDonorNameEn?.toLowerCase().includes(q) ?? false) ||
+          org.topDonors.some(
+            (td) =>
+              td.nameHe.toLowerCase().includes(q) || td.nameEn.toLowerCase().includes(q)
+          )
       )
     }
 
@@ -70,8 +149,20 @@ function OrganizationsContent() {
       result = result.filter((org) => org.reviewRowCount > 0)
     }
 
-    return result
-  }, [orgProfiles, search, filter])
+    return [...result].sort((a, b) => {
+      if (sortBy === "dependency") return b.topDonorSharePct - a.topDonorSharePct
+      if (sortBy === "donors") return b.donorCount - a.donorCount
+      return b.headlineTotalILS - a.headlineTotalILS
+    })
+  }, [orgProfiles, search, filter, sortBy])
+
+  const filteredTotalILS = useMemo(
+    () => filtered.reduce((s, o) => s + o.headlineTotalILS, 0),
+    [filtered]
+  )
+  const shareOfBasePct =
+    baseTotalILS > 0 ? Math.round((filteredTotalILS / baseTotalILS) * 100) : 0
+  const maxAmount = filtered[0]?.headlineTotalILS || 1
 
   const totalPages = Math.ceil(filtered.length / pageSize)
   const startIndex = (page - 1) * pageSize
@@ -79,14 +170,15 @@ function OrganizationsContent() {
 
   if (isLoading) {
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 space-y-5">
         <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-10 w-full max-w-md" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[...Array(6)].map((_, i) => (
-            <Skeleton key={i} className="h-36" />
+        <Skeleton className="h-24 w-full" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[...Array(3)].map((_, i) => (
+            <Skeleton key={i} className="h-20" />
           ))}
         </div>
+        <Skeleton className="h-96 w-full" />
       </div>
     )
   }
@@ -101,24 +193,81 @@ function OrganizationsContent() {
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-6" dir={isRTL ? "rtl" : "ltr"}>
+    <div className="p-4 sm:p-6 space-y-5" dir={isRTL ? "rtl" : "ltr"}>
       {/* Header */}
-      <FadeInSection index={0}>
+      <FadeInSection index={0} className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">
           {he ? "מי מקבל" : "Who Receives"}
         </h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
+        <p className="text-sm text-muted-foreground">
           {he
-            ? "עמותות בישראל שקיבלו מימון מגופים זרים — לחיצה על כל עמותה פותחת תיק אחד מלא עם תורמים, תמיכות ממשלתיות ומקורות."
-            : "Israeli NGOs funded by foreign entities — click any NGO for its single unified profile with donors, government supports, and sources."}
+            ? "דירוג מדורג של עמותות בישראל שקיבלו מימון מגופים זרים. לחצו על כל שורה לפירוט התורמים המובילים."
+            : "A scannable ranking of Israeli NGOs receiving foreign funding. Click any row to preview its top funders."}
         </p>
       </FadeInSection>
 
-      {/* Search & plain-language filters */}
-      <FadeInSection index={1} className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative min-w-[220px] max-w-md flex-1">
-            <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      {/* Active Context Banner (when navigated with ?parent= or ?donor=) */}
+      {contextLabel && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-3 text-xs">
+          <div className="space-y-0.5 min-w-0">
+            <p className="font-semibold text-sky-100">
+              {parentParam
+                ? he
+                  ? `מציג עמותות שקיבלו מימון מ: ${contextLabel}`
+                  : `Showing NGOs funded by: ${contextLabel}`
+                : he
+                  ? `מציג עמותות שמומנו על ידי: ${contextLabel}`
+                  : `Showing NGOs funded by: ${contextLabel}`}
+            </p>
+            <p className="text-sky-200/80 tabular-nums">
+              {he
+                ? `${formatNumber(orgProfiles.length, localeStr)} עמותות · ${formatCurrency(
+                    orgProfiles.reduce((s, o) => s + o.headlineTotalILS, 0),
+                    "ILS",
+                    localeStr
+                  )}`
+                : `${formatNumber(orgProfiles.length, localeStr)} NGOs · ${formatCurrency(
+                    orgProfiles.reduce((s, o) => s + o.headlineTotalILS, 0),
+                    "ILS",
+                    localeStr
+                  )}`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href={donorParam ? `/donors/${encodeURIComponent(donorParam)}` : "/donors"}
+              className="rounded-lg border border-sky-400/30 bg-[rgb(14,20,28)] px-3 py-1.5 font-medium text-sky-200 hover:text-white transition-colors"
+            >
+              {donorParam
+                ? he
+                  ? "לתיק התורם"
+                  : "Open donor profile"
+                : he
+                  ? "חזרה למי מממן"
+                  : "Back to funders"}
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("")
+                setFilter("all")
+                router.replace("/organizations")
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500/20 px-3 py-1.5 font-medium text-white hover:bg-sky-500/30 transition-colors"
+            >
+              <X className="h-3.5 w-3.5" />
+              {he ? "הצג את כל העמותות" : "Show all NGOs"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Controls Card */}
+      <FadeInSection index={1} className="rounded-xl border border-border bg-card p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={search}
@@ -127,28 +276,44 @@ function OrganizationsContent() {
                 setPage(1)
               }}
               placeholder={
-                he ? "חיפוש עמותה, מספר עמותה או תורם..." : "Search NGO, registration #, or donor..."
+                he ? "חיפוש עמותה, מספר ע״ר או תורם מוביל..." : "Search NGO, registration #, or top donor..."
               }
-              className="w-full rounded-lg border border-input bg-background py-2 ps-9 pe-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              dir={isRTL ? "rtl" : "ltr"}
+              className="w-full rounded-lg border border-input bg-background py-1.5 ps-8 pe-3 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={includeOutliers}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={sortBy}
               onChange={(e) => {
-                setIncludeOutliers(e.target.checked)
+                setSortBy(e.target.value as SortBy)
                 setPage(1)
               }}
-              className="rounded border-border"
-            />
-            {he ? "כלול פיצויי שואה ושגיאת דיווח" : "Include Holocaust restitution & error row"}
-          </label>
+              className="rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              aria-label={he ? "מיון" : "Sort"}
+            >
+              <option value="amount">{he ? "מיון: הכי הרבה מימון זר" : "Sort: Highest foreign funding"}</option>
+              <option value="dependency">{he ? "מיון: הכי תלויה בתורם אחד" : "Sort: Highest top-donor share"}</option>
+              <option value="donors">{he ? "מיון: הכי הרבה תורמים" : "Sort: Most unique donors"}</option>
+            </select>
+
+            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeOutliers}
+                onChange={(e) => {
+                  setIncludeOutliers(e.target.checked)
+                  setPage(1)
+                }}
+                className="rounded border-border"
+              />
+              {he ? "כלול חריגים מבניים" : "Include structural outliers"}
+            </label>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Plain-language Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pt-2.5 border-t border-border/70 pb-0.5">
           {(
             [
               { id: "all", he: "כל העמותות", en: "All NGOs" },
@@ -162,13 +327,14 @@ function OrganizationsContent() {
               type="button"
               onClick={() => {
                 setFilter(f.id)
+                setExpandedOrg(null)
                 setPage(1)
               }}
               className={cn(
                 "rounded-full border px-3 py-1 text-xs transition-colors",
                 filter === f.id
-                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
-                  : "border-border bg-[rgb(16,16,16)] text-muted-foreground hover:text-white"
+                  ? "border-emerald-400/55 bg-emerald-500/15 text-emerald-200 font-medium"
+                  : "border-border bg-[rgb(14,14,14)] text-muted-foreground hover:text-white"
               )}
             >
               {he ? f.he : f.en}
@@ -177,117 +343,254 @@ function OrganizationsContent() {
         </div>
       </FadeInSection>
 
-      {/* Results count */}
-      <p className="text-sm text-muted-foreground tabular-nums">
-        {he
-          ? `${formatNumber(filtered.length, "he-IL")} עמותות`
-          : `${formatNumber(filtered.length, "en-US")} NGOs`}
-      </p>
+      {/* Live 3-Metric Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="rounded-xl border border-border bg-card px-4 py-3">
+          <p className="text-xs text-muted-foreground">
+            {he ? "עמותות בסינון הנוכחי" : "NGOs in current view"}
+          </p>
+          <p className="mt-0.5 text-lg font-bold tabular-nums text-white">
+            {formatNumber(filtered.length, localeStr)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-card px-4 py-3">
+          <p className="text-xs text-muted-foreground">
+            {he ? "סה״כ מימון זר בסינון" : "Filtered foreign funding"}
+          </p>
+          <p className="mt-0.5 text-lg font-bold tabular-nums text-emerald-400">
+            {formatCurrency(filteredTotalILS, "ILS", localeStr)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-card px-4 py-3">
+          <p className="text-xs text-muted-foreground">
+            {he ? "נתח מסך העמותות" : "Share of total baseline"}
+          </p>
+          <p className="mt-0.5 text-lg font-bold tabular-nums text-white">{shareOfBasePct}%</p>
+        </div>
+      </div>
 
-      {/* Organizations grid */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {paginated.map((org, idx) => (
-          <MotionCardWrapper key={org.orgNumber} index={idx} liftPx={3}>
-            <Link href={`/organizations/${org.orgNumber}`} className="block h-full">
-              <Card
-                elevate={false}
-                className="group p-4 h-full flex flex-col justify-between cursor-pointer transition-[border-color,background-color,box-shadow] duration-200 hover:border-emerald-500/45 hover:bg-[rgb(24,24,24)]"
-              >
-                <div>
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-500/10 shrink-0">
-                      <Building2 className="h-5 w-5 text-emerald-500" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-medium truncate group-hover:text-emerald-300 transition-colors">
-                        {org.orgName}
-                      </h3>
-                      <p className="text-xs text-muted-foreground font-mono tabular-nums">
-                        #{org.orgNumber}
-                      </p>
-                    </div>
-                  </div>
+      {/* Scannable Ranked Table/List */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="hidden sm:grid sm:grid-cols-12 gap-3 border-b border-border bg-[rgb(14,14,14)] px-4 py-2.5 text-xs font-medium text-muted-foreground">
+          <div className="col-span-4">{he ? "דירוג ועמותה" : "Rank & NGO"}</div>
+          <div className="col-span-3">{he ? "סה״כ מימון זר" : "Total foreign funding"}</div>
+          <div className="col-span-4">{he ? "מי התורם המרכזי שלה?" : "Top foreign funder"}</div>
+          <div className="col-span-1 text-end">{he ? "פירוט" : "Details"}</div>
+        </div>
 
-                  {/* Plain-language callout tags (only when meaningful) */}
-                  {(org.yoySpike || org.reviewRowCount > 0) && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {org.yoySpike && (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300 tabular-nums"
-                          title={
-                            he
-                              ? org.yoySpike.alternativeExplanationHe
-                              : org.yoySpike.alternativeExplanationEn
-                          }
-                        >
-                          <TrendingUp className="h-2.5 w-2.5" />
-                          {he
-                            ? `קפיצה ב-${org.yoySpike.year} (פי ${org.yoySpike.ratioToMedian} מהרגיל)`
-                            : `Jump in ${org.yoySpike.year} (${org.yoySpike.ratioToMedian}x usual)`}
-                        </span>
-                      )}
-                      {org.reviewRowCount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] text-orange-300">
-                          <AlertTriangle className="h-2.5 w-2.5" />
-                          {he ? "דיווח בבדיקה" : "Under review"}
-                        </span>
-                      )}
-                    </div>
+        {paginated.length === 0 ? (
+          <div className="p-8 text-center text-xs text-muted-foreground">
+            {he ? "לא נמצאו עמותות התואמות לסינון הנוכחי." : "No NGOs match the current filter."}
+          </div>
+        ) : (
+          <div className="divide-y divide-border/70">
+            {paginated.map((org, idx) => {
+              const rank = startIndex + idx + 1
+              const isOpen = expandedOrg === org.orgNumber
+              const barPct = Math.max(4, Math.round((org.headlineTotalILS / maxAmount) * 100))
+              const highDep = org.topDonorSharePct >= 80
+
+              return (
+                <div
+                  key={org.orgNumber}
+                  className={cn(
+                    "transition-colors",
+                    isOpen ? "bg-[rgb(22,26,24)]" : "hover:bg-accent/25"
                   )}
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-border/60 space-y-2">
-                  <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                    <span className="text-base font-semibold text-white">
-                      {formatCurrency(org.headlineTotalILS, "ILS", localeStr)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {org.donorCount} {he ? "תורמים" : "donors"}
-                    </span>
-                  </div>
-
-                  {org.topDonorNameHe && org.headlineTotalILS > 0 && (
-                    <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground truncate">
-                        <span
-                          className={cn(
-                            "font-semibold tabular-nums",
-                            org.topDonorSharePct >= 80 ? "text-amber-300" : "text-neutral-200"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setExpandedOrg(isOpen ? null : org.orgNumber)}
+                    aria-expanded={isOpen}
+                    className="grid w-full grid-cols-1 sm:grid-cols-12 items-center gap-2.5 sm:gap-3 px-4 py-3.5 text-start cursor-pointer"
+                  >
+                    {/* Rank + Org name + concise tags */}
+                    <div className="sm:col-span-4 flex items-start gap-2.5 min-w-0">
+                      <span className="w-6 pt-0.5 shrink-0 text-xs font-mono tabular-nums text-muted-foreground">
+                        #{rank}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold leading-snug text-white">
+                          {org.orgName}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="font-mono text-muted-foreground tabular-nums">
+                            ע״ר {org.orgNumber}
+                          </span>
+                          {org.yoySpike && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300 tabular-nums">
+                              <TrendingUp className="h-2.5 w-2.5" />
+                              {he
+                                ? `קפיצה ב-${org.yoySpike.year}`
+                                : `Spike in ${org.yoySpike.year}`}
+                            </span>
                           )}
-                        >
-                          {org.topDonorSharePct.toFixed(0)}%
-                        </span>{" "}
-                        {he
-                          ? `מגיע מ${org.topDonorNameHe}`
-                          : `comes from ${org.topDonorNameEn}`}
-                      </p>
-                      <div className="h-1 w-full overflow-hidden rounded-full bg-[rgb(32,32,32)]">
+                          {org.reviewRowCount > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] text-orange-300">
+                              <AlertTriangle className="h-2.5 w-2.5" />
+                              {he ? "דיווח בבדיקה" : "Under review"}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Amount + proportional bar */}
+                    <div className="sm:col-span-3 space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                        <span className="text-sm font-bold text-white">
+                          {formatCurrency(org.headlineTotalILS, "ILS", localeStr)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {org.donorCount} {he ? "תורמים" : "donors"}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[rgb(30,30,30)] overflow-hidden">
                         <div
-                          className={cn(
-                            "h-full rounded-full",
-                            org.topDonorSharePct >= 80 ? "bg-amber-400" : "bg-emerald-400"
-                          )}
-                          style={{ width: `${Math.min(100, org.topDonorSharePct)}%` }}
+                          className="h-full rounded-full bg-emerald-400 transition-all"
+                          style={{ width: `${barPct}%` }}
                         />
+                      </div>
+                    </div>
+
+                    {/* Plain-language top donor column */}
+                    <div className="sm:col-span-4 space-y-1 min-w-0">
+                      {org.topDonorNameHe && org.headlineTotalILS > 0 ? (
+                        <>
+                          <p className="text-xs truncate">
+                            <span
+                              className={cn(
+                                "font-semibold tabular-nums",
+                                highDep ? "text-amber-300" : "text-white"
+                              )}
+                            >
+                              {org.topDonorSharePct.toFixed(0)}%
+                            </span>{" "}
+                            <span className="text-muted-foreground">
+                              {he
+                                ? `מגיע מ${org.topDonorNameHe}`
+                                : `comes from ${org.topDonorNameEn}`}
+                            </span>
+                          </p>
+                          <div className="h-1.5 w-full rounded-full bg-[rgb(30,30,30)] overflow-hidden">
+                            <div
+                              className={cn(
+                                "h-full rounded-full",
+                                highDep ? "bg-amber-400" : "bg-sky-400"
+                              )}
+                              style={{ width: `${Math.min(100, org.topDonorSharePct)}%` }}
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </div>
+
+                    {/* Expand label */}
+                    <div className="sm:col-span-1 flex justify-end">
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-400">
+                        {isOpen ? (
+                          <>
+                            {he ? "סגור" : "Less"}
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            {he ? "פירוט" : "More"}
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-border/70 px-4 pb-4 pt-3 text-xs">
+                      {/* Left box: Top donors clickable */}
+                      <div className="rounded-lg border border-border bg-[rgb(14,14,14)] p-3.5 space-y-2">
+                        <p className="font-semibold text-white">
+                          {he ? "חלוקת המימון הזר המוביל" : "Top foreign funders"}
+                        </p>
+                        <div className="space-y-1.5">
+                          {org.topDonors.slice(0, 4).map((td) => (
+                            <Link
+                              key={td.donorId}
+                              href={`/donors/${encodeURIComponent(td.donorId)}`}
+                              className="flex items-center justify-between gap-2 rounded px-1.5 py-1 -mx-1.5 hover:bg-accent/50 transition-colors"
+                            >
+                              <span className="truncate text-neutral-300 hover:text-sky-300">
+                                {he ? td.nameHe : td.nameEn}
+                              </span>
+                              <span className="font-semibold tabular-nums text-white shrink-0">
+                                {formatCurrency(td.amountILS, "ILS", localeStr)} ({td.sharePct.toFixed(0)}%)
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Right box: Plain-language context + CTA */}
+                      <div className="rounded-lg border border-border bg-[rgb(14,14,14)] p-3.5 flex flex-col justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <p className="font-semibold text-white">
+                            {org.yoySpike
+                              ? he
+                                ? `זינוק מדווח בשנת ${org.yoySpike.year}`
+                                : `Reported jump in ${org.yoySpike.year}`
+                              : highDep
+                                ? he
+                                  ? "ריכוז גבוה מתורם מוביל אחד"
+                                  : "High concentration from one funder"
+                                : he
+                                  ? "סיכום דיווחים"
+                                  : "Reporting summary"}
+                          </p>
+                          <p className="text-muted-foreground leading-relaxed">
+                            {org.yoySpike
+                              ? he
+                                ? `פי ${org.yoySpike.ratioToMedian} מהחציון השנתי. ${org.yoySpike.alternativeExplanationHe}`
+                                : `${org.yoySpike.ratioToMedian}x annual median. ${org.yoySpike.alternativeExplanationEn}`
+                              : he
+                                ? `${org.donationCount.toLocaleString(localeStr)} דיווחים רבעוניים מ-${org.donorCount} תורמים זרים. בתיק המלא ניתן לבדוק גם תמיכות מממשלת ישראל ומקורות.`
+                                : `${org.donationCount.toLocaleString(localeStr)} quarterly filings from ${org.donorCount} foreign donors. Open the full profile for government supports and sources.`}
+                          </p>
+                        </div>
+
+                        <div className="flex justify-end border-t border-border/60 pt-2.5">
+                          <Link
+                            href={`/organizations/${encodeURIComponent(org.orgNumber)}`}
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300"
+                          >
+                            {he
+                              ? "לתיק העמותה המלא (כולל תמיכות ממשלתיות ומקורות)"
+                              : "Open full NGO profile (gov supports & sources)"}
+                            <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-0 ltr:rotate-180" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
-              </Card>
-            </Link>
-          </MotionCardWrapper>
-        ))}
+              )
+            })}
+          </div>
+        )}
       </div>
 
+      {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {he ? `עמוד ${page} מתוך ${totalPages}` : `Page ${page} of ${totalPages}`}
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setPage(Math.max(1, page - 1))}
+              onClick={() => {
+                setPage(Math.max(1, page - 1))
+                setExpandedOrg(null)
+              }}
               disabled={page === 1}
               className="rounded-lg border border-border p-2 hover:bg-accent disabled:opacity-50"
             >
@@ -295,7 +598,10 @@ function OrganizationsContent() {
             </button>
             <button
               type="button"
-              onClick={() => setPage(Math.min(totalPages, page + 1))}
+              onClick={() => {
+                setPage(Math.min(totalPages, page + 1))
+                setExpandedOrg(null)
+              }}
               disabled={page === totalPages}
               className="rounded-lg border border-border p-2 hover:bg-accent disabled:opacity-50"
             >
@@ -310,10 +616,27 @@ function OrganizationsContent() {
   )
 }
 
+function OrganizationsFallback() {
+  return (
+    <div className="p-4 sm:p-6 space-y-5">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-24 w-full" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[...Array(3)].map((_, i) => (
+          <Skeleton key={i} className="h-20" />
+        ))}
+      </div>
+      <Skeleton className="h-96 w-full" />
+    </div>
+  )
+}
+
 export default function OrganizationsPage() {
   return (
     <DataProvider>
-      <OrganizationsContent />
+      <Suspense fallback={<OrganizationsFallback />}>
+        <OrganizationsContent />
+      </Suspense>
     </DataProvider>
   )
 }

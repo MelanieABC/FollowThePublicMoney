@@ -25,11 +25,11 @@ type NavItem = {
 }
 
 const navItems: NavItem[] = [
-  { href: "/", icon: LayoutDashboard, labelHe: "ראשי", labelEn: "Overview" },
+  { href: "/", icon: LayoutDashboard, labelHe: "ראשי וחיפוש", labelEn: "Overview & Search" },
   { href: "/donors", icon: Users, labelHe: "מי מממן", labelEn: "Who Funds" },
   { href: "/organizations", icon: Building2, labelHe: "מי מקבל", labelEn: "Who Receives" },
-  { href: "/network", icon: Network, labelHe: "מפת קשרים", labelEn: "Funding Map" },
-  { href: "/methodology", icon: BookMarked, labelHe: "מקורות ומתודולוגיה", labelEn: "Sources & Method" },
+  { href: "/network", icon: Network, labelHe: "מפת קשרים", labelEn: "Connections" },
+  { href: "/methodology", icon: BookMarked, labelHe: "מקורות ואמינות", labelEn: "Sources & Trust" },
 ]
 
 export function Sidebar() {

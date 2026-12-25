@@ -158,6 +158,9 @@ test("computeStandardizationAudit aggregates German state organs under de-state 
   assert.ok(deRollup, "Expected de-state parent rollup")
   assert.equal(deRollup.totalAmountILS, 600_000, "Only state organs should roll up into de-state (not Heinrich Böll)")
   assert.equal(deRollup.organs.length, 2)
+  assert.ok(deRollup.organs.every((o) => typeof o.donorId === "string" && o.donorId.length > 0))
+  assert.ok(deRollup.topRecipients.length > 0)
+  assert.ok(deRollup.topRecipients.reduce((s, r) => s + r.sharePct, 0) <= 100.1)
 
   // Heinrich Böll must NOT appear as a parent state rollup
   assert.equal(audit.parentRollups.find((r) => r.parentId === "de-boell"), undefined)
@@ -188,6 +191,9 @@ test("computeOrgForensicIndex calculates single-donor dependency, HHI, and YoY s
   assert.equal(org.topDonorId, "eu")
   assert.ok(org.topDonorSharePct > 90)
   assert.ok(org.donorHHI > 8500)
+  assert.equal(org.topDonors.length, 2)
+  assert.equal(org.topDonors[0].donorId, "eu")
+  assert.ok(org.topDonors[0].amountILS >= org.topDonors[1].amountILS)
 
   // YoY spike in 2023 (880k vs median of [100k, 120k] = 110k -> 8x)
   assert.ok(org.yoySpike, "Expected factual YoY spike in 2023")
@@ -229,4 +235,8 @@ test("computeDonorForensicIndex tracks verbatim spelling fragmentation and offic
   assert.equal(eu.hasOfficialTypeConflict, true)
   assert.equal(eu.topRecipientSharePct, 80)
   assert.equal(eu.recipientHHI, 6800) // 80^2 + 20^2 = 6400 + 400
+  assert.equal(eu.topRecipients.length, 2)
+  assert.equal(eu.topRecipients[0].orgNumber, "580111111")
+  assert.equal(eu.topRecipients[0].sharePct, 80)
+  assert.equal(eu.topRecipients[1].sharePct, 20)
 })

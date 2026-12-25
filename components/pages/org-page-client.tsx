@@ -173,6 +173,22 @@ function OrganizationContent() {
 
   return (
     <div className="p-4 sm:p-6 space-y-6" dir={isRTL ? "rtl" : "ltr"}>
+      {/* Breadcrumb navigation */}
+      <nav
+        aria-label={he ? "ניווט מיקום" : "Breadcrumb"}
+        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+      >
+        <Link href="/" className="hover:text-white transition-colors">
+          {he ? "ראשי" : "Home"}
+        </Link>
+        <span aria-hidden="true">{isRTL ? "←" : "→"}</span>
+        <Link href="/organizations" className="hover:text-white transition-colors">
+          {he ? "מי מקבל" : "Who Receives"}
+        </Link>
+        <span aria-hidden="true">{isRTL ? "←" : "→"}</span>
+        <span className="text-neutral-200 font-medium truncate max-w-[260px]">{orgName}</span>
+      </nav>
+
       {/* Header */}
       <div className="flex items-start gap-4">
         <button
