@@ -1,48 +1,59 @@
 import type { Metadata, Viewport } from "next"
+import localFont from "next/font/local"
 import "./globals.css"
 import { LocaleProvider } from "@/lib/i18n/locale-context"
 import { DataProvider } from "@/lib/data/data-provider"
 import { Sidebar } from "@/components/layout/sidebar"
 import { Header } from "@/components/layout/header"
+import { Footer } from "@/components/layout/footer"
 import { LegalTopBanner } from "@/components/legal/legal-components"
 import { MotionProvider, PageTransition } from "@/components/ui/motion-primitives"
+import { SITE_URL } from "@/lib/site-config"
+
+const hebrewSans = localFont({
+  src: [
+    { path: "./fonts/hebrew-regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/hebrew-bold.ttf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-hebrew-sans",
+  display: "swap",
+})
 
 export const metadata: Metadata = {
   title: {
-    default: "Follow the Public Money | עקוב אחרי הכסף הציבורי",
-    template: "%s | Follow the Public Money",
+    default: "עקוב אחרי הכסף הציבורי | Follow the Public Money",
+    template: "%s | עקוב אחרי הכסף הציבורי",
   },
   description:
-    "דשבורד שקיפות ציבורי לתרומות מישויות מדיניות זרות לעמותות בישראל — נתונים רשמיים מלאים מ-data.gov.il, מפתח התקציב ו-ProPublica IRS 990.",
+    "מי מממן את העמותות בישראל? בדקו כל עמותה או מדינה זרה מתוך הנתונים הרשמיים של רשם העמותות (data.gov.il), מפתח התקציב ו-ProPublica.",
   keywords: [
-    "donations",
-    "transparency",
-    "Israel",
-    "foreign donations",
-    "NGO",
     "תרומות",
     "שקיפות",
     "עמותות",
     "ישויות מדיניות זרות",
     "כסף ציבורי",
     "data.gov.il",
-    "Open Budget",
+    "מפתח התקציב",
+    "donations",
+    "transparency",
+    "Israel",
+    "NGO",
   ],
-  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || "https://followthemoney.co.il"),
+  metadataBase: new URL(SITE_URL),
   openGraph: {
-    title: "Follow the Public Money | עקוב אחרי הכסף הציבורי",
+    title: "עקוב אחרי הכסף הציבורי | מי מממן את העמותות בישראל?",
     description:
-      "דשבורד שקיפות ציבורי לתרומות מישויות מדיניות זרות לארגונים בישראל — איחוד ישויות, הבחנת תורמים וגרף קשרים מבוסס נתונים רשמיים בלבד.",
-    siteName: "Follow the Public Money",
+      "בדקו כל עמותה או מדינה זרה מתוך הנתונים הרשמיים של רשם העמותות ומפתח התקציב — בשפה פשוטה ובשקיפות מלאה.",
+    siteName: "עקוב אחרי הכסף הציבורי",
     locale: "he_IL",
     alternateLocale: "en_US",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Follow the Public Money | עקוב אחרי הכסף הציבורי",
+    title: "עקוב אחרי הכסף הציבורי | מי מממן את העמותות בישראל?",
     description:
-      "Public transparency dashboard for foreign state-entity donations to Israeli NGOs. Official registry data only.",
+      "בדקו כל עמותה או מדינה זרה מתוך הנתונים הרשמיים של רשם העמותות ומפתח התקציב.",
   },
   robots: {
     index: true,
@@ -62,7 +73,13 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="he" dir="rtl" suppressHydrationWarning data-scroll-behavior="smooth">
+    <html
+      lang="he"
+      dir="rtl"
+      suppressHydrationWarning
+      data-scroll-behavior="smooth"
+      className={hebrewSans.variable}
+    >
       <body className="font-sans overflow-x-hidden">
         <MotionProvider>
           <LocaleProvider>
@@ -76,6 +93,7 @@ export default function RootLayout({
                   <main className="flex-1 overflow-auto bg-[rgb(10,10,10)]">
                     <PageTransition>{children}</PageTransition>
                   </main>
+                  <Footer />
                 </div>
               </div>
             </DataProvider>

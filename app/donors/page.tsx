@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { Suspense, useState, useMemo } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -82,17 +83,33 @@ const ENTITY_CATEGORY_PILLS: Array<{ id: "all" | StandardFunderCategory; he: str
 function DonorsContent() {
   const { donations, isLoading, error } = useData()
   const { locale, isRTL } = useLocale()
+  const router = useRouter()
+  const searchParams = useSearchParams()
   const he = locale === "he"
   const localeStr = he ? "he-IL" : "en-US"
 
-  const [viewMode, setViewMode] = useState<ViewMode>("by-country")
+  const initialMode: ViewMode = searchParams.get("mode") === "by-donor" ? "by-donor" : "by-country"
+  const rawCat = searchParams.get("category")
+  const initialCat: "all" | StandardFunderCategory =
+    rawCat && rawCat in SIMPLE_CATEGORY_LABEL ? (rawCat as StandardFunderCategory) : "all"
+
+  const [viewMode, setViewMode] = useState<ViewMode>(initialMode)
   const [includeOutliers, setIncludeOutliers] = useState(false)
-  const [search, setSearch] = useState("")
+  const [search, setSearch] = useState(searchParams.get("q") ?? "")
   const [sortBy, setSortBy] = useState<SortBy>("amount")
-  const [categoryFilter, setCategoryFilter] = useState<"all" | StandardFunderCategory>("all")
+  const [categoryFilter, setCategoryFilter] = useState<"all" | StandardFunderCategory>(initialCat)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const pageSize = 25
+
+  function syncUrl(nextMode: ViewMode, nextCat: "all" | StandardFunderCategory, nextQ: string) {
+    const params = new URLSearchParams()
+    if (nextMode !== "by-country") params.set("mode", nextMode)
+    if (nextCat !== "all") params.set("category", nextCat)
+    if (nextQ.trim()) params.set("q", nextQ.trim())
+    const qs = params.toString()
+    router.replace(qs ? `/donors?${qs}` : "/donors", { scroll: false })
+  }
 
   const activeDonations = useMemo(
     () => (includeOutliers ? donations : excludeStructuralOutliers(donations)),
@@ -198,6 +215,7 @@ function DonorsContent() {
     setCategoryFilter("all")
     setExpandedId(null)
     setPage(1)
+    syncUrl(mode, "all", search)
   }
 
   if (isLoading) {
@@ -317,6 +335,7 @@ function DonorsContent() {
                     setCategoryFilter(pill.id)
                     setExpandedId(null)
                     setPage(1)
+                    syncUrl(viewMode, pill.id, search)
                   }}
                   className={cn(
                     "rounded-full border px-3 py-1 text-xs transition-colors",
@@ -508,7 +527,7 @@ function DonorsContent() {
                             {p.organs.slice(0, 6).map((organ) => (
                               <Link
                                 key={organ.id}
-                                href={`/donors/${encodeURIComponent(organ.donorId)}`}
+                                href={`/donors/${encodeURIComponent(organ.id)}`}
                                 className="flex items-center justify-between gap-2 rounded px-1.5 py-1 -mx-1.5 hover:bg-accent/50 transition-colors"
                               >
                                 <span className="truncate text-neutral-300 hover:text-blue-300">
@@ -785,7 +804,9 @@ function DonorsContent() {
 export default function DonorsPage() {
   return (
     <DataProvider>
-      <DonorsContent />
+      <Suspense fallback={<div className="p-4 sm:p-6"><Skeleton className="h-96 w-full" /></div>}>
+        <DonorsContent />
+      </Suspense>
     </DataProvider>
   )
 }

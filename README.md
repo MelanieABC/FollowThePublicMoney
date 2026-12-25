@@ -1,22 +1,23 @@
 # Follow the Public Money — עקוב אחרי הכסף הציבורי
 
-Public bilingual (Hebrew RTL + English LTR) transparency dashboard for **foreign state-entity donations to Israeli NGOs**, built exclusively on verified official registries (`data.gov.il` resource `35cb40b5`, Open Budget / GuideStar Israel, and ProPublica Nonprofit Explorer IRS 990).
+Public bilingual (Hebrew RTL + English LTR) transparency platform for **foreign state-entity donations to Israeli NGOs**, built exclusively on verified official registries (`data.gov.il` resources `35cb40b5` / `cb12ac14` / `891ae797`, Open Budget / GuideStar Israel, and ProPublica Nonprofit Explorer IRS 990).
 
-## Core v1 Scope
+Live production URL: **https://follow-the-public-money.vercel.app**
 
-- **Dashboard (`/`)**: Single hero figure, colorblind-validated dark palette, verified findings, outlier review notice with inline inspection toggle, and live/snapshot freshness indicator.
-- **Unified Search (`/super-search`)**: Cross-registry search across `data.gov.il`, GuideStar, Open Budget, and ProPublica IRS 990 (`/search` redirects to `/super-search`).
-- **Donors & Organizations (`/donors`, `/donors/[id]`, `/organizations`, `/organizations/[id]`, `/entity/[id]`)**: Full breakdown with raw reported donor names preserved alongside canonical unified entities, government supports, and ProPublica IRS 990 matches.
-- **Readable Funding Graph (`/network`)**: Interactive donor-to-NGO force graph with zoom-scaled labels, path tracing, and shared-CEO overlay.
-- **Entity Unification & Disambiguation (`/entity-unification`)**: Canonical rule audit, similar-sounding distinct-donor disambiguation, and statutory zero-donation filing audit.
-- **Methodology & Documentation (`/methodology`, `/docs`)**: Explicit source citations, matching rules, and data-integrity methodology.
+## 5 Core Screens (Citizen-First Architecture)
+
+- **Overview & Search (`/`)**: Instant citizen hero search (`⌘K` available globally), honest 3-part money breakdown separating structural outliers by default, 4 citizen question entry doors, ranked Top 5 states & NGOs, clean yearly trends, and compact collapsible verified findings.
+- **Who Funds (`/donors`, `/donors/[id]`)**: Scannable ranked directory with proportional funding bars, live summary strip, default parent-state rollup (keeping independent political foundations and church agencies separate), inline expandable drill-down, and collapsible verbatim raw-spelling audit trails.
+- **Who Receives (`/organizations`, `/organizations/[id]`)**: Scannable ranked NGO directory with URL-synced filters (`?filter=`, `?parent=`, `?donor=`, `?q=`), plain-language top-donor share, unified NGO dossier with government supports, proper-management status, and ProPublica IRS 990 cross-references.
+- **Funding Map & Connections (`/network`)**: Clean RTL-aware Sankey money-flow view by default (excluding structural outliers) + focused ego-network mode (`?focus=org:|donor:|person:`) + 3 factual discovery tabs (multi-NGO CEOs, shared funders, most connected hubs).
+- **Sources & Trust (`/methodology`)**: Active official v1 sources, plain-language outlier & unification methodology, live donor-resolution lookup, known limitations, and right-of-reply / correction contact.
 
 ## Architecture
 
-- **Frontend / API**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Motion (`prefers-reduced-motion` compliant), targeting **Vercel**.
+- **Frontend / API**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Motion (`prefers-reduced-motion` compliant), deployed on **Vercel** (`feat/initial-v1`).
 - **Data Layer**: **Supabase-first** with automatic fallback to live official open registries and in-memory TTL server caching with in-flight request deduplication (`lib/data/fetch-helpers.ts`).
-- **Security**: Read-only public dashboard (no user login); Supabase RLS read-only policies (`supabase/migrations/0001..0005`); `POST /api/admin/etl/[source]` protected by constant-time `Authorization: Bearer <ETL_SECRET>` verification; strict security response headers in `next.config.ts`; secret-free `/api/health` endpoint.
-- **CI & Scheduled ETL**: Automated CI checks (`.github/workflows/ci.yml`) and daily scheduled Supabase ETL (`.github/workflows/etl.yml`) running `scripts/etl/run.ts` directly against Supabase.
+- **Security**: Read-only public platform (no user login); Supabase RLS read-only policies (`supabase/migrations/0001..0006`); `POST /api/admin/etl/[source]` protected by constant-time `Authorization: Bearer <ETL_SECRET>` verification; strict security headers and `308` legacy redirects in `next.config.ts`; secret-free `/api/health` endpoint.
+- **CI & Scheduled ETL**: Automated CI checks (`.github/workflows/ci.yml`) and daily scheduled Supabase ETL (`.github/workflows/etl.yml`) with graceful skip when Supabase secrets are unset.
 
 ## Local Development
 
@@ -26,11 +27,12 @@ cp .env.example .env.local # Optional: works without Supabase via live official 
 npm run dev
 ```
 
-## Quality Gates
+## Quality Gates & Smoke Check
 
 ```bash
 npm run typecheck
 npm run lint
 npm test
 npm run build
+node scripts/smoke-check.mjs https://follow-the-public-money.vercel.app
 ```

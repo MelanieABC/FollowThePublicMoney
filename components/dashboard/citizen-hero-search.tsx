@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Search, Building2, Users, ArrowLeft, X } from "lucide-react"
 import { useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
@@ -24,11 +25,13 @@ interface SearchHit {
 export function CitizenHeroSearch() {
   const { donations } = useData()
   const { locale } = useLocale()
+  const router = useRouter()
   const he = locale === "he"
   const localeStr = he ? "he-IL" : "en-US"
 
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -189,7 +192,25 @@ export function CitizenHeroSearch() {
             onFocus={() => setOpen(true)}
             onChange={(e) => {
               setQuery(e.target.value)
+              setActiveIndex(0)
               setOpen(true)
+            }}
+            onKeyDown={(e) => {
+              if (!open || results.length === 0) return
+              if (e.key === "ArrowDown") {
+                e.preventDefault()
+                setActiveIndex((prev) => (prev + 1) % results.length)
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault()
+                setActiveIndex((prev) => (prev - 1 + results.length) % results.length)
+              } else if (e.key === "Enter") {
+                e.preventDefault()
+                const picked = results[activeIndex] ?? results[0]
+                if (picked) {
+                  setOpen(false)
+                  router.push(picked.href)
+                }
+              }
             }}
             placeholder={
               he
@@ -202,7 +223,10 @@ export function CitizenHeroSearch() {
           {query && (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("")
+                setActiveIndex(0)
+              }}
               aria-label={he ? "נקה חיפוש" : "Clear search"}
               className="absolute end-3 rounded p-0.5 text-[rgb(140,145,155)] hover:text-white"
             >
@@ -222,12 +246,15 @@ export function CitizenHeroSearch() {
               </div>
             ) : (
               <div className="divide-y divide-[rgb(35,38,44)]">
-                {results.map((item) => (
+                {results.map((item, idx) => (
                   <Link
                     key={item.key}
                     href={item.href}
                     onClick={() => setOpen(false)}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-blue-500/10 transition-colors"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    className={`flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                      idx === activeIndex ? "bg-blue-500/15" : "hover:bg-blue-500/10"
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span

@@ -9,8 +9,10 @@ import {
   computeDatasetConcentration,
   computeOrgForensicIndex,
   computeDonorForensicIndex,
+  matchesDonorRouteId,
   SNAPSHOT_MONEY_SUMMARY,
 } from "../lib/data/forensic-metrics.ts"
+import { isValidOrgNumber } from "../lib/data/gov-supports.ts"
 
 function makeDonation(overrides = {}) {
   return {
@@ -240,3 +242,26 @@ test("computeDonorForensicIndex tracks verbatim spelling fragmentation and offic
   assert.equal(eu.topRecipients[0].sharePct, 80)
   assert.equal(eu.topRecipients[1].sharePct, 20)
 })
+
+test("matchesDonorRouteId matches canonical donorId, parent-state ID, and organ rule ID", () => {
+  const usaid = makeDonation({
+    donorId: "usa-gov",
+    rawDonorName: "USAID",
+    donorNameHe: "USAID",
+    donorNameEn: "USAID",
+    donorCountry: "usa",
+  })
+  assert.equal(matchesDonorRouteId(usaid, "usa-gov"), true)
+  assert.equal(matchesDonorRouteId(usaid, "us-state"), true)
+  assert.equal(matchesDonorRouteId(usaid, "us-aid"), true)
+  assert.equal(matchesDonorRouteId(usaid, "de-state"), false)
+})
+
+test("isValidOrgNumber enforces strict 5-12 digit NGO numbers and rejects SQL injection attempts", () => {
+  assert.equal(isValidOrgNumber("580185700"), true)
+  assert.equal(isValidOrgNumber(" 580151116 "), true)
+  assert.equal(isValidOrgNumber("580151116' OR '1'='1"), false)
+  assert.equal(isValidOrgNumber("abc"), false)
+  assert.equal(isValidOrgNumber("123"), false)
+})
+

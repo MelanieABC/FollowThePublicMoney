@@ -10,8 +10,9 @@ import { DonationsTable } from "@/components/data/donations-table"
 import { DonationTrends } from "@/components/charts/donation-trends"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ShareLinkButton } from "@/components/ui/share-button"
 import { formatCurrency, groupBy, sum } from "@/lib/utils"
-import { SourceCard, CardDisclaimer } from "@/components/legal/legal-components"
+import { SourceCard, CardDisclaimer, ReportErrorButton } from "@/components/legal/legal-components"
 import type { SourceInfo } from "@/lib/legal/display-types"
 import {
   Building2,
@@ -30,6 +31,8 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  Search,
+  Info,
 } from "lucide-react"
 import { fetchOrgFinancialProfile } from "@/lib/data/open-budget"
 import { detectRedFlags } from "@/lib/data/red-flags"
@@ -169,14 +172,51 @@ function OrganizationContent() {
     )
   }
 
-  const orgName = org?.name || orgDonations[0]?.recipientOrganization || orgId
+  const orgName = org?.name || financialProfile?.name || orgDonations[0]?.recipientOrganization || orgId
+
+  // Unknown / not-found NGO ID guard (avoid rendering raw slug as <h1>)
+  if (!org && !financialProfile && orgDonations.length === 0) {
+    return (
+      <div className="p-4 sm:p-6 max-w-2xl mx-auto py-12" dir={isRTL ? "rtl" : "ltr"}>
+        <Card className="p-6 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10">
+            <Search className="h-6 w-6 text-emerald-400" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-white">
+              {he ? "העמותה לא נמצאה במאגר" : "Organization not found in registry"}
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              {he
+                ? "לא נמצאו רשומות עבור מספר העמותה המבוקש ברשם העמותות או במאגר התרומות הזרות. בדקו את מספר הע״ר או חפשו לפי שם."
+                : "No records were found for this organization number in the Registrar of Associations or foreign donations dataset."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <Link
+              href="/organizations"
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors"
+            >
+              {he ? "לרשימת כל העמותות" : "Browse all NGOs"}
+            </Link>
+            <Link
+              href="/"
+              className="rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground hover:text-white transition-colors"
+            >
+              {he ? "חזרה לדף הראשי" : "Back to home"}
+            </Link>
+          </div>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="p-4 sm:p-6 space-y-6" dir={isRTL ? "rtl" : "ltr"}>
       {/* Breadcrumb navigation */}
       <nav
         aria-label={he ? "ניווט מיקום" : "Breadcrumb"}
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="no-print flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
       >
         <Link href="/" className="hover:text-white transition-colors">
           {he ? "ראשי" : "Home"}
@@ -193,7 +233,8 @@ function OrganizationContent() {
       <div className="flex items-start gap-4">
         <button
           onClick={() => router.back()}
-          className="mt-1 rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="no-print mt-1 rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          aria-label={he ? "חזרה" : "Back"}
         >
           <BackIcon className="h-5 w-5" />
         </button>
@@ -245,7 +286,7 @@ function OrganizationContent() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
               <Link
                 href={`/network?focus=org:${encodeURIComponent(orgId)}`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 hover:text-blue-200 transition-colors shrink-0"
@@ -253,6 +294,7 @@ function OrganizationContent() {
                 <Network className="h-3.5 w-3.5" />
                 {he ? "מפת קשרים" : "Connections"}
               </Link>
+              <ShareLinkButton title={orgName} />
               <button
                 type="button"
                 onClick={() => setShowSources((v) => !v)}
@@ -537,20 +579,44 @@ function OrganizationContent() {
         </div>
       )}
 
-      {/* Donations table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{he ? "כל דיווחי התרומות הזרות" : "All Reported Foreign Donations"}</CardTitle>
-          <CardDescription>
-            {he
-              ? `${orgDonations.length} דיווחים רבעוניים ממאגר רשם העמותות`
-              : `${orgDonations.length} quarterly filings from the Registrar dataset`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <DonationsTable donations={orgDonations} pageSize={10} />
-        </CardContent>
-      </Card>
+      {/* Donations table or neutral factual zero-foreign-funding notice */}
+      {orgDonations.length === 0 ? (
+        <div className="flex items-start gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs sm:text-sm text-sky-100">
+          <Info className="h-4 w-4 text-sky-300 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold text-white">
+              {he
+                ? "לא נמצאו דיווחים על תרומות מישויות מדיניות זרות"
+                : "No reported donations from foreign state entities"}
+            </p>
+            <p className="text-sky-100/80 leading-relaxed">
+              {he
+                ? "עמותה זו רשומה בישראל, ולא נמצאו עבורה דיווחים על תרומות מישויות מדיניות זרות במאגר רשם העמותות. ייתכן שהעמותה ממומנת מתרומות פרטיות, מהכנסות עצמיות או מתמיכות ממשלתיות בלבד."
+                : "This organization is registered in Israel, and no foreign-state-entity donations were found for it in the Registrar dataset. It may be funded by private donors, earned revenue, or domestic government supports."}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>{he ? "כל דיווחי התרומות הזרות" : "All Reported Foreign Donations"}</CardTitle>
+            <CardDescription>
+              {he
+                ? `${orgDonations.length} דיווחים רבעוניים ממאגר רשם העמותות`
+                : `${orgDonations.length} quarterly filings from the Registrar dataset`}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DonationsTable donations={orgDonations} pageSize={10} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Right of reply / error reporting */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <CardDisclaimer />
+        <ReportErrorButton context={`${he ? "תיק עמותה" : "NGO dossier"}: ${orgName} (ע״ר ${orgId})`} />
+      </div>
 
       {/* Clean navigation to core screens */}
       <div className="border-t border-border pt-6">

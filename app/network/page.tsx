@@ -22,6 +22,7 @@ import { NetworkGraph } from "@/components/charts/network-graph"
 import { MoneyFlowSankey } from "@/components/charts/money-flow-sankey"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ShareLinkButton } from "@/components/ui/share-button"
 import { CardDisclaimer } from "@/components/legal/legal-components"
 import { getCountryFlag } from "@/lib/data/countries"
 import { cn, formatCurrency } from "@/lib/utils"
@@ -386,15 +387,18 @@ function NetworkContent() {
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none pt-1">
-          <input
-            type="checkbox"
-            checked={includeOutliers}
-            onChange={(e) => setIncludeOutliers(e.target.checked)}
-            className="rounded border-border"
-          />
-          {he ? "כלול פיצויי שואה ושגיאת דיווח" : "Include Holocaust restitution & error row"}
-        </label>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <ShareLinkButton title={he ? "מפת קשרים וזרימת הכסף" : "Funding Map & Connections"} />
+          <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeOutliers}
+              onChange={(e) => setIncludeOutliers(e.target.checked)}
+              className="rounded border-border"
+            />
+            {he ? "כלול פיצויי שואה ושגיאת דיווח" : "Include Holocaust restitution & error row"}
+          </label>
+        </div>
       </div>
 
       {/* Mode Switcher + Focused Controls */}

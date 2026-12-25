@@ -87,9 +87,17 @@ export function DonationTrends({ data }: DonationTrendsProps) {
                 fontSize={12}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value) =>
-                  `${(value / 1000000).toFixed(0)}M`
-                }
+                tickFormatter={(value: number) => {
+                  if (value === 0) return "₪0"
+                  const abs = Math.abs(value)
+                  if (abs >= 1_000_000_000) return `₪${(value / 1_000_000_000).toFixed(1)}B`
+                  if (abs >= 1_000_000) {
+                    const m = value / 1_000_000
+                    return `₪${m >= 10 ? m.toFixed(0) : m.toFixed(1)}M`
+                  }
+                  if (abs >= 1_000) return `₪${Math.round(value / 1_000)}K`
+                  return `₪${Math.round(value)}`
+                }}
                 orientation={isRTL ? "right" : "left"}
               />
               <Tooltip

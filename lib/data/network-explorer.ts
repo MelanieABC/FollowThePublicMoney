@@ -248,7 +248,10 @@ export function buildFocusedNetwork(
 
   if (focus.type === "donor") {
     const donorRows = cleanRows.filter(
-      (d) => d.donorId === focus.id || resolveParentEntity(d).parentId === focus.id
+      (d) =>
+        d.donorId === focus.id ||
+        resolveParentEntity(d).parentId === focus.id ||
+        resolveParentEntity(d).funderRule?.id === focus.id
     )
     if (donorRows.length === 0) {
       return { data: { nodes: [], links: [] }, focusNodeId: null, focusLabel: focus.id, neighborCount: 0 }

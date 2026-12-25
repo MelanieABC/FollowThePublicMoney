@@ -12,7 +12,7 @@ const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center">
-      <div className="text-sm text-neutral-400">Loading network graph...</div>
+      <div className="text-sm text-neutral-400">טוען מפת קשרים...</div>
     </div>
   ),
 })

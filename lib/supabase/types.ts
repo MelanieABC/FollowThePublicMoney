@@ -1,6 +1,6 @@
 // Row shapes for the knowledge-graph tables (see supabase/migrations/0001_init.sql).
 
-export type EntityKind = "org" | "donor" | "person"
+export type EntityKind = "org" | "donor" | "person" | "gov" | "party"
 export type Confidence = "exact" | "likely" | "partial"
 export type Freshness = "live" | "scheduled" | "snapshot" | "manual"
 
@@ -30,6 +30,7 @@ export interface EntityLinkRow {
   source: string
   source_url: string | null
   confidence: Confidence
+  edge_class?: string | null
 }
 
 export interface DataSourceRow {

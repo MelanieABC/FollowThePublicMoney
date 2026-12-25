@@ -11,11 +11,12 @@ interface MoneyFlowSankeyProps {
   height: number
 }
 
-// Simple Sankey layout engine
+// Simple Sankey layout engine with full RTL direction support
 function computeSankeyLayout(
   data: FlowData,
   width: number,
   height: number,
+  isRTL: boolean,
   padding: number = 40
 ) {
   const layers: FlowNode[][] = [[], [], []]
@@ -25,7 +26,6 @@ function computeSankeyLayout(
     }
   }
 
-  // Sort nodes within each layer by value (descending)
   for (const layer of layers) {
     layer.sort((a, b) => b.value - a.value)
   }
@@ -36,14 +36,21 @@ function computeSankeyLayout(
   const verticalPadding = 60
   const nodeGap = 4
 
-  // Position nodes
   const nodePositions = new Map<string, { x: number; y: number; h: number }>()
 
   for (let li = 0; li < layerCount; li++) {
     const layer = layers[li]
-    const x = padding + li * layerWidth - (li === layerCount - 1 ? nodeWidth : 0)
-    const totalValue = layer.reduce((s, n) => s + n.value, 0)
-    const availableHeight = height - verticalPadding * 2 - (layer.length - 1) * nodeGap
+    // In RTL, flow runs right-to-left: layer 0 (Country) on right, layer 2 (NGO) on left
+    const visualIndex = isRTL ? layerCount - 1 - li : li
+    const x =
+      padding +
+      visualIndex * layerWidth -
+      (visualIndex === layerCount - 1 ? nodeWidth : 0)
+    const totalValue = layer.reduce((s, n) => s + n.value, 0) || 1
+    const availableHeight = Math.max(
+      100,
+      height - verticalPadding * 2 - Math.max(0, layer.length - 1) * nodeGap
+    )
 
     let y = verticalPadding
     for (const node of layer) {
@@ -53,7 +60,6 @@ function computeSankeyLayout(
     }
   }
 
-  // Compute link paths
   const linkPaths: {
     link: FlowLink
     sourceNode: FlowNode
@@ -65,11 +71,9 @@ function computeSankeyLayout(
     sourceColor: string
   }[] = []
 
-  // Track used vertical space on each side of each node
   const nodeSourceOffset = new Map<string, number>()
   const nodeTargetOffset = new Map<string, number>()
 
-  // Process links by source layer order
   const sortedLinks = [...data.links].sort((a, b) => {
     const aNode = data.nodes.find((n) => n.id === a.source)
     const bNode = data.nodes.find((n) => n.id === b.source)
@@ -84,13 +88,14 @@ function computeSankeyLayout(
     const sourceNode = data.nodes.find((n) => n.id === link.source)!
     const targetNode = data.nodes.find((n) => n.id === link.target)!
 
-    // Calculate thickness proportional to value relative to source
-    const sourceTotal = data.links
-      .filter((l) => l.source === link.source)
-      .reduce((s, l) => s + l.value, 0)
-    const targetTotal = data.links
-      .filter((l) => l.target === link.target)
-      .reduce((s, l) => s + l.value, 0)
+    const sourceTotal =
+      data.links
+        .filter((l) => l.source === link.source)
+        .reduce((s, l) => s + l.value, 0) || 1
+    const targetTotal =
+      data.links
+        .filter((l) => l.target === link.target)
+        .reduce((s, l) => s + l.value, 0) || 1
 
     const thickness = Math.max(1, (link.value / sourceTotal) * sp.h)
 
@@ -103,10 +108,10 @@ function computeSankeyLayout(
     nodeSourceOffset.set(link.source, sOff + thickness)
     nodeTargetOffset.set(link.target, tOff + Math.max(1, (link.value / targetTotal) * tp.h))
 
-    const sx = sp.x + nodeWidth
-    const tx = tp.x
+    // Connect from the facing edges of source and target bars
+    const sx = isRTL ? sp.x : sp.x + nodeWidth
+    const tx = isRTL ? tp.x + nodeWidth : tp.x
 
-    // Cubic bezier for smooth S-curve
     const cx1 = sx + (tx - sx) * 0.4
     const cx2 = sx + (tx - sx) * 0.6
     const path = `M ${sx} ${sy} C ${cx1} ${sy}, ${cx2} ${ty}, ${tx} ${ty}`
@@ -132,8 +137,8 @@ const COUNTRY_LABELS: Record<string, Record<string, string>> = {
   germany: { en: "Germany", he: "גרמניה" },
   uk: { en: "UK", he: "בריטניה" },
   norway: { en: "Norway", he: "נורווגיה" },
-  eu: { en: "EU", he: "אה״א" },
-  un: { en: "UN", he: 'או"ם' },
+  eu: { en: "EU", he: "האיחוד האירופי" },
+  un: { en: "UN", he: "או״ם" },
   switzerland: { en: "Switzerland", he: "שווייץ" },
   netherlands: { en: "Netherlands", he: "הולנד" },
   sweden: { en: "Sweden", he: "שוודיה" },
@@ -148,21 +153,26 @@ const TYPE_LABELS: Record<string, Record<string, string>> = {
   government: { en: "Government", he: "ממשלתי" },
   ngo: { en: "NGO", he: "עמותה" },
   foundation: { en: "Foundation", he: "קרן" },
-  un_agency: { en: "UN Agency", he: 'סוכנות או"ם' },
+  un_agency: { en: "UN Agency", he: "סוכנות או״ם" },
   embassy: { en: "Embassy", he: "שגרירות" },
-  religious: { en: "Religious", he: "דתי" },
+  religious: { en: "Religious", he: "ארגון כנסייתי" },
   country: { en: "Country", he: "מדינה" },
   other: { en: "Other", he: "אחר" },
 }
 
 export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
-  const { locale } = useLocale()
+  const { locale, isRTL } = useLocale()
   const [hoveredLink, setHoveredLink] = useState<FlowLink | null>(null)
   const [hoveredNode, setHoveredNode] = useState<string | null>(null)
+  const [pinnedLink, setPinnedLink] = useState<FlowLink | null>(null)
+  const [pinnedNode, setPinnedNode] = useState<string | null>(null)
+
+  const activeLink = hoveredLink ?? pinnedLink
+  const activeNode = hoveredNode ?? pinnedNode
 
   const layout = useMemo(
-    () => computeSankeyLayout(data, width, height),
-    [data, width, height]
+    () => computeSankeyLayout(data, width, height, isRTL),
+    [data, width, height, isRTL]
   )
 
   if (data.nodes.length === 0) {
@@ -182,28 +192,34 @@ export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
       const key = node.label.replace("type-", "")
       return TYPE_LABELS[key]?.[locale] ?? node.label
     }
-    // Organizations: truncate long names
     return node.label.length > 25 ? node.label.slice(0, 25) + "..." : node.label
   }
 
   return (
-    <div className="relative" style={{ width, height }}>
-      {/* Layer labels */}
+    <div className="relative" style={{ width, height }} dir={isRTL ? "rtl" : "ltr"}>
+      {/* Layer labels aligned with visual direction */}
       <div className="absolute top-2 left-0 right-0 flex justify-between px-10 text-[11px] font-medium text-muted-foreground">
         <span>{locale === "he" ? "מדינה" : "Country"}</span>
         <span>{locale === "he" ? "סוג תורם" : "Donor Type"}</span>
         <span>{locale === "he" ? "ארגון מקבל" : "Recipient Org"}</span>
       </div>
 
-      <svg width={width} height={height} className="overflow-visible">
+      <svg
+        width={width}
+        height={height}
+        className="overflow-visible"
+        onClick={() => {
+          setPinnedLink(null)
+          setPinnedNode(null)
+        }}
+      >
         {/* Links */}
         {layout.linkPaths.map((lp, i) => {
-          const isHovered =
-            hoveredLink === lp.link ||
-            hoveredNode === lp.link.source ||
-            hoveredNode === lp.link.target
-          const isOtherHovered =
-            (hoveredLink || hoveredNode) && !isHovered
+          const isHighlighted =
+            activeLink === lp.link ||
+            activeNode === lp.link.source ||
+            activeNode === lp.link.target
+          const isOtherActive = Boolean(activeLink || activeNode) && !isHighlighted
 
           return (
             <g key={i}>
@@ -211,10 +227,15 @@ export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
                 d={lp.path}
                 fill="none"
                 stroke={lp.sourceColor}
-                strokeWidth={Math.max(1, lp.thickness)}
-                strokeOpacity={isOtherHovered ? 0.05 : isHovered ? 0.6 : 0.2}
+                strokeWidth={Math.max(1.5, lp.thickness)}
+                strokeOpacity={isOtherActive ? 0.06 : isHighlighted ? 0.65 : 0.22}
                 onMouseEnter={() => setHoveredLink(lp.link)}
                 onMouseLeave={() => setHoveredLink(null)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setPinnedNode(null)
+                  setPinnedLink((prev) => (prev === lp.link ? null : lp.link))
+                }}
                 style={{ cursor: "pointer", transition: "stroke-opacity 0.2s" }}
               />
             </g>
@@ -226,21 +247,31 @@ export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
           const pos = layout.nodePositions.get(node.id)
           if (!pos) return null
 
-          const isHovered = hoveredNode === node.id
-          const isLinkedToHovered =
-            hoveredNode &&
+          const isHighlighted = activeNode === node.id
+          const isLinkedToActive =
+            Boolean(activeNode) &&
             data.links.some(
               (l) =>
-                (l.source === hoveredNode && l.target === node.id) ||
-                (l.target === hoveredNode && l.source === node.id)
+                (l.source === activeNode && l.target === node.id) ||
+                (l.target === activeNode && l.source === node.id)
             )
-          const isOtherHovered = hoveredNode && !isHovered && !isLinkedToHovered
+          const isOtherActive = Boolean(activeNode) && !isHighlighted && !isLinkedToActive
+
+          // Place labels inward so they never clip outside the SVG viewport
+          const labelOnRight = isRTL ? node.layer === 2 : node.layer < 2
+          const textX = labelOnRight ? pos.x + layout.nodeWidth + 6 : pos.x - 6
+          const textAnchor = labelOnRight ? "start" : "end"
 
           return (
             <g
               key={node.id}
               onMouseEnter={() => setHoveredNode(node.id)}
               onMouseLeave={() => setHoveredNode(null)}
+              onClick={(e) => {
+                e.stopPropagation()
+                setPinnedLink(null)
+                setPinnedNode((prev) => (prev === node.id ? null : node.id))
+              }}
               style={{ cursor: "pointer" }}
             >
               <rect
@@ -250,19 +281,18 @@ export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
                 height={pos.h}
                 rx={3}
                 fill={node.color ?? "#6b7280"}
-                opacity={isOtherHovered ? 0.15 : 1}
+                opacity={isOtherActive ? 0.15 : 1}
                 style={{ transition: "opacity 0.2s" }}
               />
-              {/* Node label */}
               {pos.h > 10 && (
                 <text
-                  x={node.layer < 2 ? pos.x + layout.nodeWidth + 6 : pos.x - 6}
+                  x={textX}
                   y={pos.y + pos.h / 2}
-                  textAnchor={node.layer < 2 ? "start" : "end"}
+                  textAnchor={textAnchor}
                   dominantBaseline="middle"
-                  fill={isOtherHovered ? "rgba(200,200,200,0.2)" : "rgba(200,200,200,0.9)"}
+                  fill={isOtherActive ? "rgba(200,200,200,0.2)" : "rgba(220,220,220,0.92)"}
                   fontSize={11}
-                  fontFamily="sans-serif"
+                  fontFamily="inherit"
                   style={{ transition: "fill 0.2s" }}
                 >
                   {getNodeLabel(node)}
@@ -273,21 +303,22 @@ export function MoneyFlowSankey({ data, width, height }: MoneyFlowSankeyProps) {
         })}
       </svg>
 
-      {/* Hover tooltip */}
-      {hoveredLink && (
+      {/* Hover / touch-pinned tooltip */}
+      {activeLink && (
         <div
-          className="pointer-events-none absolute rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 shadow-lg text-xs"
-          style={{ left: width / 2 - 100, top: height - 60 }}
+          className="pointer-events-none absolute rounded-lg border border-neutral-700 bg-neutral-900/95 p-2.5 shadow-lg text-xs"
+          style={{ left: Math.max(16, width / 2 - 110), top: height - 64 }}
         >
-          <p className="font-medium text-neutral-200">
+          <p className="font-medium text-neutral-100">
             {(() => {
-              const src = data.nodes.find((n) => n.id === hoveredLink.source)
-              const tgt = data.nodes.find((n) => n.id === hoveredLink.target)
-              return `${src ? getNodeLabel(src) : ""} → ${tgt ? getNodeLabel(tgt) : ""}`
+              const src = data.nodes.find((n) => n.id === activeLink.source)
+              const tgt = data.nodes.find((n) => n.id === activeLink.target)
+              const arrow = isRTL ? "←" : "→"
+              return `${src ? getNodeLabel(src) : ""} ${arrow} ${tgt ? getNodeLabel(tgt) : ""}`
             })()}
           </p>
-          <p className="text-neutral-400 mt-0.5">
-            {formatCurrency(hoveredLink.value, "ILS", locale === "he" ? "he-IL" : "en-US")}
+          <p className="text-neutral-300 mt-0.5 tabular-nums">
+            {formatCurrency(activeLink.value, "ILS", locale === "he" ? "he-IL" : "en-US")}
           </p>
         </div>
       )}

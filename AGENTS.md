@@ -36,3 +36,8 @@ description: Product architecture, plain-language forensic bar, and scannable UX
   - Clicking a row expands an inline preview right below it (for donors: breakdown by ministries/organs + top recipient NGOs; for NGOs: top donors + share breakdown + gov funding note), with a clear primary link (`"לתיק המלא"`) to the full detail page.
 - **Mobile Responsiveness & RTL:**
   - Hebrew (`dir="rtl"`) is the primary experience. Ensure narrow screens (`< 640px`) stack cleanly without horizontal overflow or multi-row filter clutter.
+
+## 4. Cross-Screen State & Release Discipline
+- Wrap all client `useSearchParams()` consumers in `<Suspense>` and keep filters/focus (`?filter=`, `?mode=`, `?category=`, `?parent=`, `?donor=`, `?q=`, `?focus=`) URL-shareable.
+- Distinguish valid registered NGOs with zero foreign-entity filings from unknown/invalid IDs with neutral factual Hebrew states.
+- Before shipping: `npm run typecheck && npm run lint && npm test && npm run build` must pass with zero warnings; push via `git push origin main:feat/initial-v1` and never print or expose `VERCEL_TOKEN` or other secrets.

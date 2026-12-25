@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { useEffect, useState } from "react"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { cn } from "@/lib/utils"
 import {
@@ -12,10 +13,8 @@ import {
   BookMarked,
   ChevronLeft,
   ChevronRight,
-  Menu,
   X,
 } from "lucide-react"
-import { useState } from "react"
 
 type NavItem = {
   href: string
@@ -38,14 +37,35 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
+  useEffect(() => {
+    const onOpen = () => setMobileOpen(true)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false)
+    }
+    window.addEventListener("ftpm:open-mobile-nav", onOpen)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("ftpm:open-mobile-nav", onOpen)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [])
+
   const CollapseIcon = isRTL
-    ? collapsed ? ChevronLeft : ChevronRight
-    : collapsed ? ChevronRight : ChevronLeft
+    ? collapsed
+      ? ChevronLeft
+      : ChevronRight
+    : collapsed
+      ? ChevronRight
+      : ChevronLeft
 
   const navContent = (
     <>
-      {/* Logo */}
-      <div className="flex h-16 items-center gap-3 border-b border-[rgb(38,38,38)] px-4">
+      {/* Clickable Logo */}
+      <Link
+        href="/"
+        onClick={() => setMobileOpen(false)}
+        className="flex h-16 items-center gap-3 border-b border-[rgb(38,38,38)] px-4 hover:bg-[rgb(18,18,18)] transition-colors"
+      >
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/20">
           <span className="text-sm font-bold text-white">FTM</span>
         </div>
@@ -59,7 +79,7 @@ export function Sidebar() {
             </span>
           </div>
         )}
-      </div>
+      </Link>
 
       {/* Navigation — 5 crisp, non-overlapping screens */}
       <nav className="flex-1 overflow-y-auto p-3">
@@ -133,19 +153,6 @@ export function Sidebar() {
 
   return (
     <>
-      <button
-        onClick={() => setMobileOpen(true)}
-        className={cn(
-          "lg:hidden fixed bottom-4 end-4 z-40 shadow-lg shadow-black/50",
-          "flex h-10 w-10 items-center justify-center rounded-xl",
-          "bg-[rgb(22,22,22)] border border-[rgb(56,56,56)]",
-          "text-neutral-200 hover:text-white hover:border-[rgb(59,130,246)] transition-all"
-        )}
-        aria-label={isRTL ? "פתח תפריט" : "Open menu"}
-      >
-        <Menu className="h-5 w-5" />
-      </button>
-
       {mobileOpen && (
         <div
           className="lg:hidden fixed inset-0 z-40 bg-black/60"
@@ -156,7 +163,7 @@ export function Sidebar() {
       <aside
         aria-hidden={!mobileOpen}
         className={cn(
-          "lg:hidden fixed inset-y-0 start-0 z-50 flex flex-col w-64",
+          "no-print lg:hidden fixed inset-y-0 start-0 z-50 flex flex-col w-64",
           "bg-[rgb(10,10,10)] border-e border-[rgb(38,38,38)]",
           "transition-transform duration-300",
           mobileOpen
@@ -168,6 +175,7 @@ export function Sidebar() {
         )}
       >
         <button
+          type="button"
           onClick={() => setMobileOpen(false)}
           className={cn(
             "absolute top-4 end-4",
@@ -183,7 +191,7 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          "hidden lg:relative lg:flex lg:flex-col border-e transition-all duration-300",
+          "no-print hidden lg:relative lg:flex lg:flex-col border-e transition-all duration-300",
           "bg-[rgb(10,10,10)] border-[rgb(38,38,38)]",
           collapsed ? "w-16" : "w-64"
         )}
@@ -191,13 +199,22 @@ export function Sidebar() {
         {navContent}
 
         <button
+          type="button"
           onClick={() => setCollapsed(!collapsed)}
           className={cn(
             "absolute -end-3 top-20 flex h-6 w-6 items-center justify-center",
             "rounded-full border bg-[rgb(20,20,20)] border-[rgb(46,46,46)]",
             "text-[rgb(163,163,163)] hover:text-white hover:border-[rgb(59,130,246)] transition-all"
           )}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={
+            collapsed
+              ? isRTL
+                ? "הרחב תפריט צד"
+                : "Expand sidebar"
+              : isRTL
+                ? "כווץ תפריט צד"
+                : "Collapse sidebar"
+          }
         >
           <CollapseIcon className="h-3 w-3" />
         </button>

@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { cn } from "@/lib/utils"
 import {
@@ -45,13 +46,13 @@ export function LegalTopBanner() {
   return (
     // Tinted fill and a readable ink step, not a light-mode swatch: the app
     // surface is #0a0a0a, against which bg-amber-50 reads as a broken white bar.
-    <div className="bg-amber-500/10 border-b border-amber-500/25 px-4 py-3 text-sm">
-      <div className="max-w-7xl mx-auto space-y-1">
-        <p className="text-amber-200 font-medium">
-          <AlertCircle className="inline-block h-4 w-4 me-1.5 -mt-0.5" />
+    <div className="bg-amber-500/10 border-b border-amber-500/25 px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm">
+      <div className="max-w-7xl mx-auto space-y-0.5 sm:space-y-1">
+        <p className="text-amber-200 font-medium leading-snug">
+          <AlertCircle className="inline-block h-3.5 w-3.5 sm:h-4 sm:w-4 me-1.5 -mt-0.5" />
           {disclaimers.primary}
         </p>
-        <p className="text-amber-200/70 text-xs">
+        <p className="text-amber-200/70 text-[11px] sm:text-xs leading-snug">
           {disclaimers.secondary}
         </p>
       </div>
@@ -132,7 +133,7 @@ export function SourceInfoTooltip({ source, children }: SourceInfoTooltipProps) 
   return (
     <div className="group relative inline-flex items-center">
       {children}
-      <button className="mr-1 text-muted-foreground hover:text-foreground">
+      <button className="me-1 text-muted-foreground hover:text-foreground">
         <Info className="h-3.5 w-3.5" />
       </button>
       <div className="absolute bottom-full right-0 mb-2 hidden group-hover:block z-50">
@@ -346,7 +347,7 @@ export function TableDisclaimer() {
 
   return (
     <p className="text-xs text-muted-foreground mb-2">
-      <Info className="inline-block h-3 w-3 mr-1 -mt-0.5" />
+      <Info className="inline-block h-3 w-3 me-1 -mt-0.5" />
       {text}
     </p>
   )
@@ -378,7 +379,7 @@ export function CardDisclaimer() {
   return (
     <div className="bg-muted/50 rounded-md p-2 mt-4">
       <p className="text-[10px] text-muted-foreground">
-        <Info className="inline-block h-3 w-3 mr-1 -mt-0.5" />
+        <Info className="inline-block h-3 w-3 me-1 -mt-0.5" />
         {text}
       </p>
     </div>
@@ -561,18 +562,26 @@ interface ReportErrorButtonProps {
 
 export function ReportErrorButton({ context }: ReportErrorButtonProps) {
   const { t, isRTL } = useLocale()
+  const [pageUrl, setPageUrl] = useState("")
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setPageUrl(window.location.href)
+    }
+  }, [])
+
   const subject = context
     ? `${t.common.reportErrorSubject} — ${context}`
     : t.common.reportErrorSubject
   const body = isRTL
-    ? "נא לפרט את הנתון לתיקון ואת המקור הרשמי התומך:\n\nכתובת העמוד: "
-    : "Please describe the data point to correct and the supporting official source:\n\nPage URL: "
+    ? `נא לפרט את הנתון לתיקון ואת המקור הרשמי התומך:\n\nכתובת העמוד: ${pageUrl}`
+    : `Please describe the data point to correct and the supporting official source:\n\nPage URL: ${pageUrl}`
   const href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
 
   return (
     <a
       href={href}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-blue-500/50 hover:text-white"
+      className="no-print inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-blue-500/50 hover:text-white"
     >
       <Flag className="h-3.5 w-3.5" />
       {t.common.reportError}

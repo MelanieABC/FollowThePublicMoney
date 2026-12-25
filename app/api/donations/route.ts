@@ -21,8 +21,8 @@ async function tryLoadSupabaseSnapshot(): Promise<{ records: Record<string, unkn
     const db = getReadClient()
     const { data: snap, error: snapErr } = await db
       .from("snapshots")
-      .select("id, fetched_at, row_count")
-      .eq("source", "donations")
+      .select("id, fetched_at, stored_rows")
+      .eq("resource_id", DONATIONS_RESOURCE_ID)
       .order("fetched_at", { ascending: false })
       .limit(1)
       .maybeSingle()
@@ -33,9 +33,10 @@ async function tryLoadSupabaseSnapshot(): Promise<{ records: Record<string, unkn
     const batchSize = 1000
     for (let from = 0; ; from += batchSize) {
       const { data, error } = await db
-        .from("snapshot_rows")
+        .from("raw_rows")
         .select("payload")
         .eq("snapshot_id", snap.id)
+        .order("row_index", { ascending: true })
         .range(from, from + batchSize - 1)
       if (error || !data || data.length === 0) break
       for (const row of data) {

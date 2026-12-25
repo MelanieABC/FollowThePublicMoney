@@ -378,6 +378,24 @@ export function resolveParentEntity(
   }
 }
 
+/**
+ * Matches a donation row against a donor route identifier across all three
+ * valid identifier levels: canonical donorId, parent-state ID (e.g. `de-state`),
+ * or specific state-organ rule ID (e.g. `us-aid`).
+ */
+export function matchesDonorRouteId(
+  donation: Pick<
+    Donation,
+    "donorId" | "donorNameHe" | "donorNameEn" | "donorParentId" | "rawDonorName" | "donorCountry"
+  >,
+  routeId: string
+): boolean {
+  if (!routeId) return false
+  if (donation.donorId === routeId) return true
+  const resolved = resolveParentEntity(donation)
+  return resolved.parentId === routeId || resolved.funderRule?.id === routeId
+}
+
 export function computeStandardizationAudit(donations: Donation[]): StandardizationAudit {
   const eligible = getHeadlineEligibleDonations(donations)
   const totalAmountILS = donations.reduce((s, d) => s + d.amountILS, 0)

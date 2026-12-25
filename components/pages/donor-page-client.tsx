@@ -6,15 +6,17 @@ import Link from "next/link"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
 import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
-import { computeDonorForensicIndex } from "@/lib/data/forensic-metrics"
+import { FUNDER_RULES } from "@/lib/data/funder-unification"
+import { computeDonorForensicIndex, matchesDonorRouteId } from "@/lib/data/forensic-metrics"
 import { DonorAuditTrailSection } from "@/components/forensic/donor-audit-trail-section"
 import { getCountryLabel, getCountryFlag } from "@/lib/data/countries"
 import { DonationsTable } from "@/components/data/donations-table"
 import { DonationTrends } from "@/components/charts/donation-trends"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ShareLinkButton } from "@/components/ui/share-button"
 import { formatCurrency, groupBy, sum } from "@/lib/utils"
-import { CardDisclaimer } from "@/components/legal/legal-components"
+import { CardDisclaimer, ReportErrorButton } from "@/components/legal/legal-components"
 import {
   User,
   Globe,
@@ -27,7 +29,10 @@ import {
   Tag,
   Network,
   BookOpen,
+  Search,
 } from "lucide-react"
+
+const FUNDER_RULE_BY_ID = new Map(FUNDER_RULES.map((r) => [r.id, r]))
 
 function DonorContent() {
   const params = useParams()
@@ -39,14 +44,16 @@ function DonorContent() {
 
   const donorId = decodeURIComponent(params.id as string)
   const entityInfo = CANONICAL_ENTITIES[donorId]
+  const funderRule = FUNDER_RULE_BY_ID.get(donorId)
 
   const donorDonations = useMemo(() => {
-    return donations.filter((d) => d.donorId === donorId)
+    return donations.filter((d) => matchesDonorRouteId(d, donorId))
   }, [donations, donorId])
 
   const donorForensicProfile = useMemo(() => {
     if (donorDonations.length === 0) return null
-    return computeDonorForensicIndex(donorDonations).get(donorId) ?? null
+    const normalized = donorDonations.map((d) => ({ ...d, donorId }))
+    return computeDonorForensicIndex(normalized).get(donorId) ?? null
   }, [donorDonations, donorId])
 
   const stats = useMemo(() => {
@@ -89,9 +96,18 @@ function DonorContent() {
 
   const donorName = entityInfo
     ? (he ? entityInfo.nameHe : entityInfo.nameEn) || entityInfo.nameEn
-    : donorDonations[0]?.donorName || donorId
-  const country = entityInfo?.countryId
-  const entityType = entityInfo?.type
+    : funderRule
+      ? (he ? funderRule.nameHe : funderRule.nameEn) || funderRule.nameEn
+      : donorDonations[0]?.donorName || donorId
+  const englishSubtitle =
+    entityInfo && entityInfo.nameEn !== donorName
+      ? entityInfo.nameEn
+      : funderRule && funderRule.nameEn !== donorName
+        ? funderRule.nameEn
+        : null
+  // Prefer canonical countryId or donation's donorCountry (internal keys like "germany") over ISO-2 codes ("DE")
+  const country = entityInfo?.countryId || donorDonations[0]?.donorCountry || undefined
+  const entityType = entityInfo?.type || (funderRule?.kind === "state" ? "government" : undefined)
 
   if (isLoading) {
     return (
@@ -103,6 +119,43 @@ function DonorContent() {
           ))}
         </div>
         <Skeleton className="h-[300px]" />
+      </div>
+    )
+  }
+
+  // Unknown / not-found donor ID guard (avoid rendering raw slug as <h1>)
+  if (!entityInfo && !funderRule && donorDonations.length === 0) {
+    return (
+      <div className="p-4 sm:p-6 max-w-2xl mx-auto py-12" dir={isRTL ? "rtl" : "ltr"}>
+        <Card className="p-6 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10">
+            <Search className="h-6 w-6 text-blue-400" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-white">
+              {he ? "התורם לא נמצא במאגר" : "Donor not found in registry"}
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              {he
+                ? "לא נמצאו דיווחים על תרומות מישות מדינית זרה עבור המזהה המבוקש. ייתכן שהקישור שגוי או שהגוף אינו מופיע ברשם."
+                : "No foreign-state-entity donation filings were found for this identifier. The link may be mistyped or the entity is not in the register."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <Link
+              href="/donors"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+            >
+              {he ? "לרשימת כל התורמים" : "Browse all donors"}
+            </Link>
+            <Link
+              href="/"
+              className="rounded-lg border border-border px-4 py-2 text-xs font-medium text-muted-foreground hover:text-white transition-colors"
+            >
+              {he ? "חזרה לדף הראשי" : "Back to home"}
+            </Link>
+          </div>
+        </Card>
       </div>
     )
   }
@@ -123,7 +176,7 @@ function DonorContent() {
       {/* Breadcrumb navigation */}
       <nav
         aria-label={he ? "ניווט מיקום" : "Breadcrumb"}
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="no-print flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
       >
         <Link href="/" className="hover:text-white transition-colors">
           {he ? "ראשי" : "Home"}
@@ -140,7 +193,8 @@ function DonorContent() {
       <div className="flex items-start gap-4">
         <button
           onClick={() => router.back()}
-          className="mt-1 rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="no-print mt-1 rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          aria-label={he ? "חזרה" : "Back"}
         >
           <BackIcon className="h-5 w-5" />
         </button>
@@ -156,18 +210,21 @@ function DonorContent() {
               </div>
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{donorName}</h1>
-                {entityInfo && entityInfo.nameEn !== donorName && (
-                  <p className="text-sm text-muted-foreground">{entityInfo.nameEn}</p>
+                {englishSubtitle && (
+                  <p className="text-sm text-muted-foreground">{englishSubtitle}</p>
                 )}
               </div>
             </div>
-            <Link
-              href={`/network?focus=donor:${encodeURIComponent(donorId)}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 hover:text-blue-200 transition-colors shrink-0"
-            >
-              <Network className="h-3.5 w-3.5" />
-              {he ? "מפת קשרים" : "Connections"}
-            </Link>
+            <div className="no-print flex items-center gap-2 shrink-0">
+              <Link
+                href={`/network?focus=donor:${encodeURIComponent(donorId)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 hover:text-blue-200 transition-colors shrink-0"
+              >
+                <Network className="h-3.5 w-3.5" />
+                {he ? "מפת קשרים" : "Connections"}
+              </Link>
+              <ShareLinkButton title={donorName} />
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-muted-foreground">
@@ -334,8 +391,9 @@ function DonorContent() {
         </CardHeader>
         <CardContent>
           <DonationsTable donations={donorDonations} pageSize={10} />
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <CardDisclaimer />
+            <ReportErrorButton context={`${he ? "תיק תורם" : "Donor dossier"}: ${donorName} (${donorId})`} />
           </div>
         </CardContent>
       </Card>

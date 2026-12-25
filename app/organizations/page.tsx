@@ -11,6 +11,7 @@ import { cn, formatCurrency, formatNumber } from "@/lib/utils"
 import { excludeStructuralOutliers } from "@/lib/data/concentration"
 import {
   computeOrgForensicIndex,
+  matchesDonorRouteId,
   resolveParentEntity,
 } from "@/lib/data/forensic-metrics"
 import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
@@ -84,7 +85,7 @@ function OrganizationsContent() {
       return outlierFiltered.filter((d) => resolveParentEntity(d).parentId === parentParam)
     }
     if (donorParam) {
-      return outlierFiltered.filter((d) => d.donorId === donorParam)
+      return outlierFiltered.filter((d) => matchesDonorRouteId(d, donorParam))
     }
     return outlierFiltered
   }, [outlierFiltered, parentParam, donorParam])
@@ -98,6 +99,8 @@ function OrganizationsContent() {
       return parentParam
     }
     if (donorParam) {
+      const rule = FUNDER_RULE_BY_ID.get(donorParam)
+      if (rule) return he ? rule.nameHe : rule.nameEn
       const canon = CANONICAL_ENTITIES[donorParam]
       if (canon) return he ? canon.nameHe : canon.nameEn
       const first = contextDonations[0]
@@ -329,6 +332,11 @@ function OrganizationsContent() {
                 setFilter(f.id)
                 setExpandedOrg(null)
                 setPage(1)
+                const next = new URLSearchParams(searchParams.toString())
+                if (f.id === "all") next.delete("filter")
+                else next.set("filter", f.id)
+                const qs = next.toString()
+                router.replace(qs ? `/organizations?${qs}` : "/organizations", { scroll: false })
               }}
               className={cn(
                 "rounded-full border px-3 py-1 text-xs transition-colors",

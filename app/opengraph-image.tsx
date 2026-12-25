@@ -1,49 +1,56 @@
 import { ImageResponse } from "next/og"
+import { readFile } from "node:fs/promises"
+import path from "node:path"
 
-export const alt = "Follow The Public Money — עקוב אחרי הכסף הציבורי"
+export const alt = "עקוב אחרי הכסף הציבורי — Follow The Public Money"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
 
 export default async function Image() {
+  const fontsDir = path.join(process.cwd(), "app", "fonts")
+  const [regularFont, boldFont] = await Promise.all([
+    readFile(path.join(fontsDir, "hebrew-regular.ttf")),
+    readFile(path.join(fontsDir, "hebrew-bold.ttf")),
+  ])
+
   return new ImageResponse(
     (
       <div
         style={{
-          background: "linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 50%, #0a0a0a 100%)",
+          background: "linear-gradient(135deg, #0a0a0a 0%, #111827 55%, #0a0a0a 100%)",
           width: "100%",
           height: "100%",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          fontFamily: "system-ui, sans-serif",
+          fontFamily: "FTMHebrew",
           position: "relative",
+          padding: "48px",
         }}
       >
-        {/* Grid pattern overlay */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             backgroundImage:
-              "linear-gradient(rgba(59,130,246,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(59,130,246,0.05) 1px, transparent 1px)",
+              "linear-gradient(rgba(59,130,246,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(59,130,246,0.06) 1px, transparent 1px)",
             backgroundSize: "40px 40px",
           }}
         />
 
-        {/* Logo */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 80,
-            height: 80,
-            borderRadius: 16,
+            width: 84,
+            height: 84,
+            borderRadius: 18,
             background: "linear-gradient(135deg, #3b82f6, #2563eb)",
-            boxShadow: "0 0 40px rgba(59,130,246,0.3)",
-            marginBottom: 32,
-            fontSize: 28,
+            boxShadow: "0 0 40px rgba(59,130,246,0.35)",
+            marginBottom: 28,
+            fontSize: 30,
             fontWeight: 700,
             color: "white",
           }}
@@ -51,25 +58,12 @@ export default async function Image() {
           FTM
         </div>
 
-        {/* Title */}
         <div
           style={{
-            fontSize: 48,
+            fontSize: 52,
             fontWeight: 700,
             color: "white",
-            marginBottom: 12,
-            textAlign: "center",
-          }}
-        >
-          Follow the Public Money
-        </div>
-
-        {/* Hebrew subtitle */}
-        <div
-          style={{
-            fontSize: 32,
-            color: "#93c5fd",
-            marginBottom: 32,
+            marginBottom: 14,
             textAlign: "center",
             direction: "rtl",
           }}
@@ -77,19 +71,31 @@ export default async function Image() {
           עקוב אחרי הכסף הציבורי
         </div>
 
-        {/* Description */}
         <div
           style={{
-            fontSize: 18,
-            color: "#a3a3a3",
+            fontSize: 28,
+            fontWeight: 400,
+            color: "#93c5fd",
+            marginBottom: 28,
             textAlign: "center",
-            maxWidth: 740,
+            direction: "rtl",
           }}
         >
-          Foreign State-Entity Donations | Entity Unification | Official Registry Data
+          מי מממן את העמותות בישראל?
         </div>
 
-        {/* Bottom border accent */}
+        <div
+          style={{
+            fontSize: 19,
+            color: "#cbd5e1",
+            textAlign: "center",
+            maxWidth: 820,
+            direction: "rtl",
+          }}
+        >
+          נתונים רשמיים מרשם העמותות (data.gov.il), מפתח התקציב ו-ProPublica
+        </div>
+
         <div
           style={{
             position: "absolute",
@@ -102,6 +108,12 @@ export default async function Image() {
         />
       </div>
     ),
-    { ...size }
+    {
+      ...size,
+      fonts: [
+        { name: "FTMHebrew", data: regularFont, style: "normal", weight: 400 },
+        { name: "FTMHebrew", data: boldFont, style: "normal", weight: 700 },
+      ],
+    }
   )
 }

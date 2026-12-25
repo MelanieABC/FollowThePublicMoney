@@ -1,9 +1,0 @@
-import DonorPage from "@/components/pages/donor-page-client"
-
-export function generateStaticParams() {
-  return [{ id: '_placeholder' }]
-}
-
-export default function Page() {
-  return <DonorPage />
-}

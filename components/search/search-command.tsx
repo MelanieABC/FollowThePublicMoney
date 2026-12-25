@@ -19,6 +19,7 @@ interface QuickResult {
 export function SearchCommand() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
+  const [activeIndex, setActiveIndex] = useState(0)
   const router = useRouter()
   const { locale, isRTL } = useLocale()
   const { donations } = useData()
@@ -144,12 +145,18 @@ export function SearchCommand() {
             onClick={() => setOpen(false)}
           />
 
-          <div className="fixed left-1/2 top-[15%] z-50 w-full max-w-lg -translate-x-1/2 px-4 animate-fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={he ? "חיפוש מהיר באתר" : "Quick search"}
+            className="fixed left-1/2 top-[15%] z-50 w-full max-w-lg -translate-x-1/2 px-4 animate-fade-in"
+          >
             <div className="overflow-hidden rounded-2xl border border-[rgb(46,46,46)] bg-[rgb(20,20,20)] shadow-2xl shadow-black/50">
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (results[0]) goTo(results[0].href)
+                  const picked = results[activeIndex] ?? results[0]
+                  if (picked) goTo(picked.href)
                 }}
               >
                 <div className="flex items-center gap-3 border-b border-[rgb(38,38,38)] px-4">
@@ -157,10 +164,28 @@ export function SearchCommand() {
                   <input
                     type="text"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      setQuery(e.target.value)
+                      setActiveIndex(0)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault()
+                        setActiveIndex((prev) =>
+                          results.length > 0 ? (prev + 1) % results.length : 0
+                        )
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault()
+                        setActiveIndex((prev) =>
+                          results.length > 0
+                            ? (prev - 1 + results.length) % results.length
+                            : 0
+                        )
+                      }
+                    }}
                     placeholder={
                       he
-                        ? "הקלידי שם עמותה, מספר עמותה, מדינה או תורם..."
+                        ? "הקלידו שם עמותה, מספר עמותה, מדינה או תורם..."
                         : "Type an NGO name, ID, country, or donor..."
                     }
                     className="flex-1 bg-transparent py-4 text-base text-white outline-none placeholder:text-[rgb(115,115,115)]"
@@ -189,12 +214,15 @@ export function SearchCommand() {
                     {he ? "לא נמצאו תוצאות תואמות" : "No matching results"}
                   </p>
                 ) : (
-                  results.map((item) => (
+                  results.map((item, idx) => (
                     <button
                       key={`${item.kind}-${item.id}`}
                       type="button"
                       onClick={() => goTo(item.href)}
-                      className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-start text-sm text-[rgb(229,229,229)] transition-colors hover:bg-[rgb(34,34,34)]"
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-start text-sm text-[rgb(229,229,229)] transition-colors ${
+                        idx === activeIndex ? "bg-[rgb(34,34,34)]" : "hover:bg-[rgb(34,34,34)]"
+                      }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         {item.kind === "org" ? (

@@ -38,6 +38,11 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Supabase secrets not configured — skipping scheduled ETL (site runs in live-registries mode)." >> "$GITHUB_STEP_SUMMARY"
+            echo "Supabase secrets not configured; skipping ETL cleanly."
+            exit 0
+          fi
           SOURCE="${{ inputs.source || 'all' }}"
           if [ "$SOURCE" = "all" ]; then
             npm run etl:all
