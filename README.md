@@ -16,7 +16,7 @@ Public bilingual (Hebrew RTL + English LTR) transparency dashboard for **foreign
 - **Frontend / API**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Motion (`prefers-reduced-motion` compliant), targeting **Vercel**.
 - **Data Layer**: **Supabase-first** with automatic fallback to live official open registries and in-memory TTL server caching with in-flight request deduplication (`lib/data/fetch-helpers.ts`).
 - **Security**: Read-only public dashboard (no user login); Supabase RLS read-only policies (`supabase/migrations/0001..0005`); `POST /api/admin/etl/[source]` protected by constant-time `Authorization: Bearer <ETL_SECRET>` verification; strict security response headers in `next.config.ts`; secret-free `/api/health` endpoint.
-- **CI & Scheduled ETL**: Ready-to-enable GitHub Actions workflow templates live in `docs/workflows/ci.yml` and `docs/workflows/etl.yml` (copy into `.github/workflows/` with a token that has the `workflow` scope to activate daily `scripts/etl/run.ts` runs and PR CI checks).
+- **CI & Scheduled ETL**: Automated CI checks (`.github/workflows/ci.yml`) and daily scheduled Supabase ETL (`.github/workflows/etl.yml`) running `scripts/etl/run.ts` directly against Supabase.
 
 ## Local Development
 
