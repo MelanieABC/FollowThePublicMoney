@@ -1,12 +1,15 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
-import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
-import { FUNDER_RULES } from "@/lib/data/funder-unification"
+import { CANONICAL_ENTITIES, getCanonicalEntity } from "@/lib/data/donor-canonicalization"
+import {
+  getFunderRuleById,
+  resolveCanonicalDonorId,
+} from "@/lib/data/funder-unification"
 import { computeDonorForensicIndex, matchesDonorRouteId } from "@/lib/data/forensic-metrics"
 import { DonorAuditTrailSection } from "@/components/forensic/donor-audit-trail-section"
 import { getCountryLabel, getCountryFlag } from "@/lib/data/countries"
@@ -32,8 +35,6 @@ import {
   Search,
 } from "lucide-react"
 
-const FUNDER_RULE_BY_ID = new Map(FUNDER_RULES.map((r) => [r.id, r]))
-
 function DonorContent() {
   const params = useParams()
   const router = useRouter()
@@ -42,9 +43,16 @@ function DonorContent() {
   const he = locale === "he"
   const localeStr = he ? "he-IL" : "en-US"
 
-  const donorId = decodeURIComponent(params.id as string)
-  const entityInfo = CANONICAL_ENTITIES[donorId]
-  const funderRule = FUNDER_RULE_BY_ID.get(donorId)
+  const rawDonorId = decodeURIComponent(params.id as string)
+  const donorId = resolveCanonicalDonorId(rawDonorId)
+  const entityInfo = getCanonicalEntity(donorId)
+  const funderRule = getFunderRuleById(donorId)
+
+  useEffect(() => {
+    if (rawDonorId && donorId && donorId !== rawDonorId) {
+      router.replace(`/donors/${encodeURIComponent(donorId)}`)
+    }
+  }, [rawDonorId, donorId, router])
 
   const donorDonations = useMemo(() => {
     return donations.filter((d) => matchesDonorRouteId(d, donorId))

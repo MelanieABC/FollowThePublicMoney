@@ -131,9 +131,9 @@ test("every ENCODING of the mark resolves to the same entity", () => {
 // שגרירות גרמניה -> germany-gov). Widening the generic documented patterns lets
 // them outrank the specific rules. A correct fix has to add the bare spelling to
 // the specific rules, not loosen the generic matcher.
-test("DOCUMENTS: bare and marked spellings still land in different groupings", () => {
-  assert.equal(resolveCanonicalEntity("נציבות האום לפליטים").id, "unhcr")
-  assert.equal(resolveCanonicalEntity('נציבות האו"ם לפליטים').id, "un-org")
+test("bare and marked UNHCR spellings unify to the same canonical entity (un-unhcr)", () => {
+  assert.equal(resolveCanonicalEntity("נציבות האום לפליטים").id, "un-unhcr")
+  assert.equal(resolveCanonicalEntity('נציבות האו"ם לפליטים').id, "un-unhcr")
 })
 
 test("the geresh is NOT folded — it marks a foreign consonant, not an acronym", () => {

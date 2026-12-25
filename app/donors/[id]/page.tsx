@@ -1,9 +1,10 @@
 import type { Metadata } from "next"
+import { redirect } from "next/navigation"
 import DonorPageClient from "@/components/pages/donor-page-client"
-import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
-import { FUNDER_RULES } from "@/lib/data/funder-unification"
-
-const FUNDER_RULE_BY_ID = new Map(FUNDER_RULES.map((r) => [r.id, r]))
+import {
+  getFunderRuleById,
+  resolveCanonicalDonorId,
+} from "@/lib/data/funder-unification"
 
 export async function generateStaticParams() {
   return [{ id: "_placeholder" }]
@@ -23,9 +24,8 @@ export async function generateMetadata({
     }
   }
 
-  const canon = CANONICAL_ENTITIES[cleanId]
-  const rule = FUNDER_RULE_BY_ID.get(cleanId)
-  const displayName = canon?.nameHe || rule?.nameHe || canon?.nameEn || rule?.nameEn || cleanId
+  const rule = getFunderRuleById(cleanId)
+  const displayName = rule?.nameHe || rule?.nameEn || resolveCanonicalDonorId(cleanId)
 
   return {
     title: `${displayName} — תיק תורם`,
@@ -37,6 +37,18 @@ export async function generateMetadata({
   }
 }
 
-export default function DonorPage() {
+export default async function DonorPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const { id } = await params
+  const cleanId = decodeURIComponent(id)
+  if (cleanId && cleanId !== "_placeholder") {
+    const canonicalId = resolveCanonicalDonorId(cleanId)
+    if (canonicalId && canonicalId !== cleanId) {
+      redirect(`/donors/${encodeURIComponent(canonicalId)}`)
+    }
+  }
   return <DonorPageClient />
 }

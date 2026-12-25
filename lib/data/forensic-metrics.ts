@@ -15,6 +15,7 @@ import {
   FUNDER_RULES,
   matchFunder,
   normalizeFunderName,
+  resolveCanonicalDonorId,
   type FunderKind,
   type FunderRule,
 } from "./funder-unification"
@@ -390,10 +391,11 @@ export function matchesDonorRouteId(
   >,
   routeId: string
 ): boolean {
-  if (!routeId) return false
-  if (donation.donorId === routeId) return true
+  const canonicalRouteId = resolveCanonicalDonorId(routeId)
+  if (!canonicalRouteId) return false
+  if (resolveCanonicalDonorId(donation.donorId) === canonicalRouteId) return true
   const resolved = resolveParentEntity(donation)
-  return resolved.parentId === routeId || resolved.funderRule?.id === routeId
+  return resolved.parentId === canonicalRouteId || resolved.funderRule?.id === canonicalRouteId
 }
 
 export function computeStandardizationAudit(donations: Donation[]): StandardizationAudit {

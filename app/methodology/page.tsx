@@ -9,6 +9,7 @@ import { NeutralityNote, ReportErrorButton, CardDisclaimer } from "@/components/
 import { CONTACT_EMAIL } from "@/lib/site-config"
 import { computeStandardizationAudit } from "@/lib/data/forensic-metrics"
 import { excludeStructuralOutliers } from "@/lib/data/concentration"
+import { FUNDER_RULES } from "@/lib/data/funder-unification"
 import { formatCurrency } from "@/lib/utils"
 import type {
   DisambiguatedPair,
@@ -447,6 +448,36 @@ function MethodologyContent() {
                   ? "הנתונים מחושבים בזמן אמת מתוך מאגר התרומות הפעיל (ללא חריגים מבניים). בכל תיק תורם ניתן לפתוח את טבלת הכתיבים הגולמיים המלאה."
                   : "Computed live over active civil-society donations (excluding structural outliers). Every donor page includes its full verbatim spelling table."}
               </p>
+
+              <div className="pt-2 space-y-2">
+                <p className="font-semibold text-white">
+                  {he
+                    ? `כללי איחוד פעילים ממקור האמת היחיד (${FUNDER_RULES.length} ישויות מאומתות)`
+                    : `Active Single-Source Unification Rules (${FUNDER_RULES.length} verified entities)`}
+                </p>
+                <div className="max-h-72 overflow-y-auto rounded-lg border border-border bg-[rgb(16,16,16)] divide-y divide-border/60">
+                  {FUNDER_RULES.map((rule) => (
+                    <div key={rule.id} className="px-3 py-2 flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/donors/${encodeURIComponent(rule.id)}`}
+                          className="font-medium text-white hover:text-blue-400 transition-colors"
+                        >
+                          {he ? rule.nameHe : rule.nameEn}
+                        </Link>
+                        {rule.parentId && (
+                          <span className="text-[11px] text-muted-foreground">
+                            → {rule.parentId}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-muted-foreground truncate max-w-full sm:max-w-[55%]">
+                        {rule.evidence.join(" · ")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </Card>

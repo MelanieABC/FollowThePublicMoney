@@ -4,6 +4,9 @@ import {
   matchFunder,
   normalizeFunderName,
   FUNDER_RULES,
+  FUNDER_RULE_BY_ID,
+  LEGACY_DONOR_ID_ALIASES,
+  resolveCanonicalDonorId,
 } from "../lib/data/funder-unification.ts"
 
 // Every string below is a real spelling from the live feed
@@ -154,9 +157,45 @@ test("the raw reported name is always preserved for audit", () => {
   assert.equal(m.reportedName, 'שגרירות ארה"ב')
 })
 
-test("every rule documents the evidence that motivated it", () => {
-  // The methodology page renders these. A rule with no evidence is an assertion.
+test("every rule documents the evidence that motivated it and every evidence string resolves to its own rule", () => {
+  // The methodology page renders these. A rule with no evidence is an assertion,
+  // and an evidence string swallowed by an earlier rule is an ordering bug.
   for (const rule of FUNDER_RULES) {
     assert.ok(rule.evidence.length > 0, `${rule.id} has no evidence`)
+    for (const sample of rule.evidence) {
+      const m = matchFunder(sample)
+      assert.equal(
+        m.rule?.id,
+        rule.id,
+        `Evidence "${sample}" on rule "${rule.id}" resolved to "${m.rule?.id ?? "UNMATCHED"}" instead`
+      )
+    }
   }
+})
+
+test("every legacy donor ID alias points to an existing canonical rule", () => {
+  for (const [legacyId, canonicalId] of Object.entries(LEGACY_DONOR_ID_ALIASES)) {
+    assert.ok(
+      FUNDER_RULE_BY_ID.has(canonicalId),
+      `Legacy alias "${legacyId}" points to unknown canonical ID "${canonicalId}"`
+    )
+    assert.equal(resolveCanonicalDonorId(legacyId), canonicalId)
+  }
+  assert.equal(resolveCanonicalDonorId("de-state"), "de-state")
+})
+
+test("statutory zero-donation filings are separated before donor matching", () => {
+  for (const phrase of ["", "אין", "אין תרומה", "לא התקבלו תרומות", "לא קיבלנו תרומה מישות מדינית זרה", "-", "0"]) {
+    const m = matchFunder(phrase)
+    assert.equal(m.isNoDonation, true, `Expected isNoDonation=true for "${phrase}"`)
+    assert.equal(m.rule, null)
+  }
+})
+
+test("independent Swedish, Norwegian, EU, and US bodies stay separate from sovereign states", () => {
+  assert.equal(matchFunder("DIAKONIA ארגון דיאקוניא השוודי").rule?.id, "faith-diakonia")
+  assert.equal(matchFunder("כנסיית שוודיה").rule?.id, "faith-church-of-sweden")
+  assert.equal(matchFunder("המועצה הנורווגית לפליטים").rule?.id, "ngo-nrc")
+  assert.equal(matchFunder("European Endowment for Democracy").rule?.id, "ngo-eed")
+  assert.equal(matchFunder("National Endowment for Democracy").rule?.id, "ngo-ned")
 })

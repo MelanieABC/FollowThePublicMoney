@@ -14,8 +14,10 @@ import {
   matchesDonorRouteId,
   resolveParentEntity,
 } from "@/lib/data/forensic-metrics"
-import { CANONICAL_ENTITIES } from "@/lib/data/donor-canonicalization"
-import { FUNDER_RULES } from "@/lib/data/funder-unification"
+import {
+  getFunderRuleById,
+  resolveCanonicalDonorId,
+} from "@/lib/data/funder-unification"
 import {
   Search,
   ChevronLeft,
@@ -34,7 +36,6 @@ type SimpleFilter = "all" | "single-donor" | "yoy-spike" | "review-rows"
 type SortBy = "amount" | "dependency" | "donors"
 
 const VALID_FILTERS: SimpleFilter[] = ["all", "single-donor", "yoy-spike", "review-rows"]
-const FUNDER_RULE_BY_ID = new Map(FUNDER_RULES.map((r) => [r.id, r]))
 
 function parseFilterParam(raw: string | null): SimpleFilter {
   if (raw && VALID_FILTERS.includes(raw as SimpleFilter)) return raw as SimpleFilter
@@ -49,8 +50,10 @@ function OrganizationsContent() {
   const he = locale === "he"
   const localeStr = he ? "he-IL" : "en-US"
 
-  const parentParam = searchParams.get("parent")?.trim() || null
-  const donorParam = searchParams.get("donor")?.trim() || null
+  const rawParentParam = searchParams.get("parent")?.trim() || null
+  const rawDonorParam = searchParams.get("donor")?.trim() || null
+  const parentParam = rawParentParam ? resolveCanonicalDonorId(rawParentParam) : null
+  const donorParam = rawDonorParam ? resolveCanonicalDonorId(rawDonorParam) : null
   const filterParam = parseFilterParam(searchParams.get("filter"))
   const qParam = searchParams.get("q") ?? ""
 
@@ -61,6 +64,18 @@ function OrganizationsContent() {
   const [expandedOrg, setExpandedOrg] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const pageSize = 25
+
+  // Canonicalize legacy ?parent= / ?donor= URL aliases
+  useEffect(() => {
+    const parentChanged = Boolean(rawParentParam && parentParam && rawParentParam !== parentParam)
+    const donorChanged = Boolean(rawDonorParam && donorParam && rawDonorParam !== donorParam)
+    if (parentChanged || donorChanged) {
+      const next = new URLSearchParams(searchParams.toString())
+      if (parentChanged && parentParam) next.set("parent", parentParam)
+      if (donorChanged && donorParam) next.set("donor", donorParam)
+      router.replace(`/organizations?${next.toString()}`)
+    }
+  }, [rawParentParam, parentParam, rawDonorParam, donorParam, searchParams, router])
 
   // Sync local filter/search when navigating via links (e.g. home entry doors or /donors cross-links)
   useEffect(() => {
@@ -92,17 +107,13 @@ function OrganizationsContent() {
 
   const contextLabel = useMemo(() => {
     if (parentParam) {
-      const rule = FUNDER_RULE_BY_ID.get(parentParam)
+      const rule = getFunderRuleById(parentParam)
       if (rule) return he ? rule.nameHe : rule.nameEn
-      const canon = CANONICAL_ENTITIES[parentParam]
-      if (canon) return he ? canon.nameHe : canon.nameEn
       return parentParam
     }
     if (donorParam) {
-      const rule = FUNDER_RULE_BY_ID.get(donorParam)
+      const rule = getFunderRuleById(donorParam)
       if (rule) return he ? rule.nameHe : rule.nameEn
-      const canon = CANONICAL_ENTITIES[donorParam]
-      if (canon) return he ? canon.nameHe : canon.nameEn
       const first = contextDonations[0]
       if (first) return he ? first.donorNameHe || first.donorName : first.donorNameEn || first.donorName
       return donorParam
