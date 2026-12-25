@@ -106,6 +106,11 @@ export function MoneySummary() {
 
   const summary = useMemo(() => computeLiveMoneySummary(donations), [donations])
 
+  const zeroWOrgId = useMemo(() => {
+    const hit = donations.find((d) => d.recipientOrganization?.includes("רובין פוד"))
+    return hit?.recipientOrgNumber ?? null
+  }, [donations])
+
   const c = (n: number) => `₪${compact(n, locale)}`
   const e = (n: number) => `₪${exact(n, locale)}`
   const pct = (part: number) =>
@@ -135,10 +140,10 @@ export function MoneySummary() {
             )}
             {summary.isLive
               ? he
-                ? "מחושב חי מהמרשם הרשמי"
-                : "Computed live from register"
+                ? "נתונים חיים מהמרשם הרשמי"
+                : "Live from official register"
               : he
-                ? "תמונת מצב מאומתת (snapshot)"
+                ? "תמונת מצב מאומתת"
                 : "Verified snapshot"}
           </span>
         </div>
@@ -152,7 +157,7 @@ export function MoneySummary() {
           {c(summary.totalAll)}
         </div>
         <Link
-          href="/super-search"
+          href="/organizations"
           className="mt-1 inline-flex items-center gap-1 text-xs hover:underline"
           style={{ color: NEUTRAL.textSecondary }}
         >
@@ -167,42 +172,42 @@ export function MoneySummary() {
             index={1}
             accent={SERIES[0]}
             href="/donors"
-            drillLabel={he ? "כל התורמים ומדינות-האם" : "All donors & parent states"}
+            drillLabel={he ? "מי מממן" : "See who funds"}
             label={he ? "שאר החברה האזרחית" : "Rest of civil society"}
             value={c(summary.restOfCivilSociety)}
             exactValue={e(summary.restOfCivilSociety)}
             note={
               he
-                ? "הסכום ללא שני החריגים שלהלן — הבסיס לחישובי ריכוזיות ותלות"
-                : "Excluding the two outliers below — baseline for concentration & dependency metrics"
+                ? "הסכום הנקי ללא שני החריגים שלהלן — זה המספר האמיתי שמתאר את העמותות"
+                : "Net figure excluding the two outliers below — what actually describes civil society"
             }
           />
           <Tile
             index={2}
             accent={SERIES[1]}
-            href="/super-search?q=%D7%A8%D7%95%D7%95%D7%97%D7%AA%20%D7%A0%D7%A4%D7%92%D7%A2%D7%99%20%D7%94%D7%A9%D7%95%D7%90%D7%94"
+            href="/organizations/580185700"
             drillLabel={
               he
-                ? `${exact(summary.holocaustRows, locale)} הדיווחים`
-                : `All ${exact(summary.holocaustRows, locale)} filings`
+                ? `לעמוד הקרן (${exact(summary.holocaustRows, locale)} דיווחים)`
+                : `Open fund page (${exact(summary.holocaustRows, locale)} filings)`
             }
             label={he ? "פיצויי שואה" : "Holocaust restitution"}
             value={c(summary.holocaustFund)}
             exactValue={e(summary.holocaustFund)}
             note={
               he
-                ? `${holocaustPct}% מהמאגר. תוכנית פיצויים בין-מדינתית, לא תרומה לפעילות ציבורית`
-                : `${holocaustPct}% of the dataset. An inter-state restitution programme, not funding for public advocacy`
+                ? `${holocaustPct}% מהמאגר. תוכנית פיצויים בין-מדינתית לסיעוד ניצולים, לא תרומה לפעילות ציבורית`
+                : `${holocaustPct}% of the dataset. Inter-state survivor care restitution, not public advocacy`
             }
           />
           <Tile
             index={3}
             accent={SERIES[7]}
-            href="/super-search?q=%D7%A8%D7%95%D7%91%D7%99%D7%9F%20%D7%A4%D7%95%D7%93"
+            href={zeroWOrgId ? `/organizations/${zeroWOrgId}` : "/organizations"}
             drillLabel={
               he
-                ? `${exact(summary.zeroWRows, locale)} השורות`
-                : `All ${exact(summary.zeroWRows, locale)} rows`
+                ? `לפירוט העמותה (${exact(summary.zeroWRows, locale)} שורות)`
+                : `Open NGO record (${exact(summary.zeroWRows, locale)} rows)`
             }
             label={he ? "שורה אחת חשודה כשגיאה" : "One row, suspected error"}
             value={c(summary.zeroWRow)}

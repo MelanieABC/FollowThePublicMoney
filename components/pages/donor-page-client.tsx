@@ -14,13 +14,7 @@ import { DonationTrends } from "@/components/charts/donation-trends"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, groupBy, sum } from "@/lib/utils"
-import {
-  SourceCard,
-  CardDisclaimer,
-  AttributionBadge,
-  RawValueDisplay,
-} from "@/components/legal/legal-components"
-import type { SourceInfo, AttributionBasis } from "@/lib/legal/display-types"
+import { CardDisclaimer } from "@/components/legal/legal-components"
 import {
   User,
   Globe,
@@ -31,11 +25,8 @@ import {
   TrendingUp,
   DollarSign,
   Tag,
-  Info,
-  Zap,
-  Users,
-  Fingerprint,
   Network,
+  BookOpen,
 } from "lucide-react"
 
 function DonorContent() {
@@ -43,13 +34,12 @@ function DonorContent() {
   const router = useRouter()
   const { donations, isLoading } = useData()
   const { locale, isRTL } = useLocale()
+  const he = locale === "he"
+  const localeStr = he ? "he-IL" : "en-US"
 
   const donorId = decodeURIComponent(params.id as string)
-
-  // Get canonical entity info
   const entityInfo = CANONICAL_ENTITIES[donorId]
 
-  // Filter donations from this donor
   const donorDonations = useMemo(() => {
     return donations.filter((d) => d.donorId === donorId)
   }, [donations, donorId])
@@ -59,14 +49,12 @@ function DonorContent() {
     return computeDonorForensicIndex(donorDonations).get(donorId) ?? null
   }, [donorDonations, donorId])
 
-  // Compute stats
   const stats = useMemo(() => {
     if (donorDonations.length === 0) return null
     const totalAmount = sum(donorDonations, (d) => d.amountILS)
     const uniqueOrgs = new Set(donorDonations.map((d) => d.recipientOrgNumber)).size
     const years = [...new Set(donorDonations.map((d) => d.year))].sort()
 
-    // By year for trend chart
     const byYear = Object.entries(groupBy(donorDonations, (d) => d.year))
       .map(([year, items]) => ({
         year: Number(year),
@@ -75,7 +63,6 @@ function DonorContent() {
       }))
       .sort((a, b) => a.year - b.year)
 
-    // Top recipient organizations
     const orgTotals = new Map<string, { name: string; number: string; amount: number; count: number }>()
     for (const d of donorDonations) {
       const existing = orgTotals.get(d.recipientOrgNumber)
@@ -87,7 +74,7 @@ function DonorContent() {
           name: d.recipientOrganization,
           number: d.recipientOrgNumber,
           amount: d.amountILS,
-          count: 1
+          count: 1,
         })
       }
     }
@@ -100,9 +87,8 @@ function DonorContent() {
 
   const BackIcon = isRTL ? ArrowRight : ArrowLeft
 
-  // Get display info
   const donorName = entityInfo
-    ? (locale === "he" ? entityInfo.nameHe : entityInfo.nameEn) || entityInfo.nameEn
+    ? (he ? entityInfo.nameHe : entityInfo.nameEn) || entityInfo.nameEn
     : donorDonations[0]?.donorName || donorId
   const country = entityInfo?.countryId
   const entityType = entityInfo?.type
@@ -127,13 +113,13 @@ function DonorContent() {
     un_agency: { en: "UN Agency", he: "סוכנות האו״ם" },
     ngo: { en: "NGO", he: "ארגון לא-ממשלתי" },
     foundation: { en: "Foundation", he: "קרן" },
-    religious: { en: "Religious Organization", he: "ארגון דתי" },
+    religious: { en: "Religious Organization", he: "ארגון כנסייתי" },
     country: { en: "Country", he: "מדינה" },
     other: { en: "Other", he: "אחר" },
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6" dir={isRTL ? "rtl" : "ltr"}>
       {/* Header */}
       <div className="flex items-start gap-4">
         <button
@@ -142,96 +128,50 @@ function DonorContent() {
         >
           <BackIcon className="h-5 w-5" />
         </button>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3 mb-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 shrink-0">
               {country ? (
                 <span className="text-2xl">{getCountryFlag(country)}</span>
               ) : (
                 <User className="h-6 w-6 text-blue-500" />
               )}
             </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">{donorName}</h1>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{donorName}</h1>
               {entityInfo && entityInfo.nameEn !== donorName && (
                 <p className="text-sm text-muted-foreground">{entityInfo.nameEn}</p>
               )}
             </div>
           </div>
 
-          {/* Donor details */}
-          <div className="flex flex-wrap gap-4 mt-4 text-sm text-muted-foreground">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-muted-foreground">
             {country && (
               <div className="flex items-center gap-1.5">
-                <Globe className="h-4 w-4" />
+                <Globe className="h-3.5 w-3.5" />
                 <span>{getCountryLabel(country, locale)}</span>
               </div>
             )}
             {entityType && typeLabels[entityType] && (
               <div className="flex items-center gap-1.5">
-                <Tag className="h-4 w-4" />
-                <span>{locale === "he" ? typeLabels[entityType].he : typeLabels[entityType].en}</span>
+                <Tag className="h-3.5 w-3.5" />
+                <span>{he ? typeLabels[entityType].he : typeLabels[entityType].en}</span>
               </div>
             )}
             {entityInfo?.parentId && (
               <div className="flex items-center gap-1.5">
-                <Building2 className="h-4 w-4" />
+                <Building2 className="h-3.5 w-3.5" />
                 <span>
-                  {locale === "he" ? "שייך ל:" : "Part of:"}{" "}
+                  {he ? "שייך ל:" : "Part of:"}{" "}
                   {CANONICAL_ENTITIES[entityInfo.parentId]?.nameHe ||
-                   CANONICAL_ENTITIES[entityInfo.parentId]?.nameEn ||
-                   entityInfo.parentId}
+                    CANONICAL_ENTITIES[entityInfo.parentId]?.nameEn ||
+                    entityInfo.parentId}
                 </span>
               </div>
             )}
           </div>
         </div>
       </div>
-
-      {/* Source Card and Attribution Info */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Info className="h-4 w-4" />
-              {locale === "he" ? "מידע על השיוך" : "Attribution Information"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex items-start justify-between gap-4">
-              <span className="text-muted-foreground">{locale === "he" ? "שם כפי שדווח:" : "Name as reported:"}</span>
-              <span className="font-mono bg-muted px-2 py-0.5 rounded text-xs">
-                {donorDonations[0]?.rawDonorName || donorId}
-              </span>
-            </div>
-            <div className="flex items-start justify-between gap-4">
-              <span className="text-muted-foreground">{locale === "he" ? "שם תצוגה מאוחד:" : "Unified display name:"}</span>
-              <span className="font-medium">{donorName}</span>
-            </div>
-            <div className="flex items-start justify-between gap-4">
-              <span className="text-muted-foreground">{locale === "he" ? "מדינת שיוך:" : "Attributed country:"}</span>
-              <span>{country ? getCountryLabel(country, locale) : (locale === "he" ? "לא אותר" : "Not found")}</span>
-            </div>
-            <div className="flex items-start justify-between gap-4">
-              <span className="text-muted-foreground">{locale === "he" ? "בסיס שיוך:" : "Attribution basis:"}</span>
-              <AttributionBadge basis={entityInfo ? "canonical-verified" : "needs-manual-review"} />
-            </div>
-            <CardDisclaimer />
-          </CardContent>
-        </Card>
-        <SourceCard sources={[
-          {
-            primarySource: locale === "he" ? "דיווח רבעוני לרשם" : "Quarterly Report to Registrar",
-            sourceType: "quarterly-report",
-            retrievalDate: new Date().toLocaleDateString(locale === "he" ? "he-IL" : "en-US"),
-            sourceStatus: "official",
-            relianceLevel: "reporting",
-          },
-        ] as SourceInfo[]} />
-      </div>
-
-      {/* Standardization Audit Trail, Official Type Comparison & Verbatim Spellings */}
-      <DonorAuditTrailSection profile={donorForensicProfile} locale={locale} />
 
       {/* Stats */}
       {stats && (
@@ -244,10 +184,10 @@ function DonorContent() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    {locale === "he" ? "סה״כ תרומות" : "Total Donated"}
+                    {he ? "סה״כ תרומות" : "Total Donated"}
                   </p>
-                  <p className="text-xl font-bold">
-                    {formatCurrency(stats.totalAmount, "ILS", locale === "he" ? "he-IL" : "en-US")}
+                  <p className="text-xl font-bold tabular-nums">
+                    {formatCurrency(stats.totalAmount, "ILS", localeStr)}
                   </p>
                 </div>
               </div>
@@ -261,9 +201,9 @@ function DonorContent() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    {locale === "he" ? "מספר תרומות" : "Donations"}
+                    {he ? "מספר דיווחים" : "Filings"}
                   </p>
-                  <p className="text-xl font-bold">{stats.donationCount.toLocaleString()}</p>
+                  <p className="text-xl font-bold tabular-nums">{stats.donationCount.toLocaleString(localeStr)}</p>
                 </div>
               </div>
             </CardContent>
@@ -276,9 +216,9 @@ function DonorContent() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    {locale === "he" ? "ארגונים נתמכים" : "Organizations"}
+                    {he ? "עמותות שמומנו" : "Funded NGOs"}
                   </p>
-                  <p className="text-xl font-bold">{stats.uniqueOrgs}</p>
+                  <p className="text-xl font-bold tabular-nums">{stats.uniqueOrgs}</p>
                 </div>
               </div>
             </CardContent>
@@ -291,12 +231,10 @@ function DonorContent() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    {locale === "he" ? "שנות פעילות" : "Active Years"}
+                    {he ? "שנות פעילות" : "Active Years"}
                   </p>
-                  <p className="text-xl font-bold">
-                    {stats.years.length > 0
-                      ? `${stats.years[0]}-${stats.years[stats.years.length - 1]}`
-                      : "-"}
+                  <p className="text-xl font-bold tabular-nums">
+                    {stats.years.length > 0 ? `${stats.years[0]}-${stats.years[stats.years.length - 1]}` : "-"}
                   </p>
                 </div>
               </div>
@@ -305,40 +243,40 @@ function DonorContent() {
         </div>
       )}
 
-      {/* Charts */}
+      {/* Charts & Top Recipient NGOs */}
       {stats && stats.byYear.length > 0 && (
         <div className="grid gap-6 lg:grid-cols-2">
           <DonationTrends data={stats.byYear} />
           <Card>
             <CardHeader>
-              <CardTitle>{locale === "he" ? "ארגונים נתמכים" : "Recipient Organizations"}</CardTitle>
+              <CardTitle>{he ? "לאילו עמותות הועבר הכסף" : "Top Recipient Organizations"}</CardTitle>
               <CardDescription>
-                {locale === "he" ? "לפי סכום תרומות" : "By total amount received"}
+                {he ? "לפי סכום תרומות מצטבר" : "By cumulative reported amount"}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
                 {stats.topOrgs.map((org, i) => (
-                  <button
+                  <Link
                     key={org.number}
-                    onClick={() => router.push(`/organizations/${org.number}`)}
+                    href={`/organizations/${org.number}`}
                     className="flex w-full items-center justify-between gap-4 rounded-lg p-3 hover:bg-accent/50 transition-colors text-start"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-xs font-bold text-emerald-500">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-xs font-bold text-emerald-500 shrink-0">
                         {i + 1}
                       </div>
-                      <span className="text-sm font-medium truncate max-w-[200px]">{org.name}</span>
+                      <span className="text-sm font-medium truncate">{org.name}</span>
                     </div>
-                    <div className="text-end">
-                      <div className="text-sm font-semibold">
-                        {formatCurrency(org.amount, "ILS", locale === "he" ? "he-IL" : "en-US")}
+                    <div className="text-end shrink-0">
+                      <div className="text-sm font-semibold tabular-nums">
+                        {formatCurrency(org.amount, "ILS", localeStr)}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {org.count} {locale === "he" ? "תרומות" : "donations"}
+                        {org.count} {he ? "דיווחים" : "filings"}
                       </div>
                     </div>
-                  </button>
+                  </Link>
                 ))}
               </div>
             </CardContent>
@@ -346,54 +284,57 @@ function DonorContent() {
         </div>
       )}
 
+      {/* Collapsible Verbatim Raw Spellings & Unification Rules */}
+      <DonorAuditTrailSection profile={donorForensicProfile} locale={locale} />
+
       {/* Donations table */}
       <Card>
         <CardHeader>
-          <CardTitle>{locale === "he" ? "רשימת תרומות" : "Donation List"}</CardTitle>
+          <CardTitle>{he ? "רשימת דיווחי תרומות" : "Reported Donations"}</CardTitle>
           <CardDescription>
-            {locale === "he"
-              ? `כל התרומות מתורם זה (${donorDonations.length})`
-              : `All donations from this donor (${donorDonations.length})`}
+            {he
+              ? `${donorDonations.length} דיווחים רבעוניים מרשם העמותות`
+              : `${donorDonations.length} quarterly filings from the Registrar`}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <DonationsTable donations={donorDonations} pageSize={10} />
+          <div className="mt-3">
+            <CardDisclaimer />
+          </div>
         </CardContent>
       </Card>
 
-      {/* Cross-reference navigation — money circles */}
-      <div className="mt-8 border-t border-border pt-6">
-        <h3 className="text-sm font-semibold text-muted-foreground mb-3">
-          {locale === "he" ? "חקור עוד" : "Explore More"}
-        </h3>
+      {/* Clean navigation to core screens */}
+      <div className="border-t border-border pt-6">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Link
-            href={`/super-search?q=${encodeURIComponent(donorName)}`}
+            href="/donors"
             className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
           >
-            <Zap className="h-4 w-4" />
-            {locale === "he" ? "חיפוש על" : "Super Search"}
+            <User className="h-4 w-4" />
+            {he ? "כל התורמים" : "All Donors"}
           </Link>
           <Link
-            href={`/entity/donor:${encodeURIComponent(donorId)}`}
+            href="/organizations"
             className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
           >
-            <Fingerprint className="h-4 w-4" />
-            {locale === "he" ? "פרופיל ישות מאוחד" : "Unified Entity Profile"}
-          </Link>
-          <Link
-            href="/entity-unification"
-            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
-          >
-            <Users className="h-4 w-4" />
-            {locale === "he" ? "איחוד והבחנת תורמים" : "Entity Unification"}
+            <Building2 className="h-4 w-4" />
+            {he ? "מי מקבל" : "Who Receives"}
           </Link>
           <Link
             href="/network"
             className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
           >
             <Network className="h-4 w-4" />
-            {locale === "he" ? "גרף רשת" : "Network Graph"}
+            {he ? "מפת קשרים" : "Connections"}
+          </Link>
+          <Link
+            href="/methodology"
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
+          >
+            <BookOpen className="h-4 w-4" />
+            {he ? "מקורות ומתודולוגיה" : "Sources & Methodology"}
           </Link>
         </div>
       </div>

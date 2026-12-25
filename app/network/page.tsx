@@ -577,11 +577,11 @@ function NetworkContent() {
               )}
               {selectedNode.type === "person" && (
                 <Link
-                  href={`/super-search?q=${encodeURIComponent(selectedNode.label)}`}
+                  href="/organizations"
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs font-medium text-blue-400 hover:bg-blue-500/10 transition-colors"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === "he" ? "חפש אדם בכל המאגרים" : "Search Person Across Registries"}
+                  {locale === "he" ? "לרשימת העמותות" : "Browse Organizations"}
                 </Link>
               )}
 

@@ -38,11 +38,11 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      {
-        source: "/search",
-        destination: "/super-search",
-        permanent: true,
-      },
+      { source: "/search", destination: "/donors", permanent: true },
+      { source: "/super-search", destination: "/donors", permanent: true },
+      { source: "/docs", destination: "/methodology", permanent: true },
+      { source: "/entity-unification", destination: "/methodology", permanent: true },
+      { source: "/entity/:id", destination: "/organizations/:id", permanent: true },
     ]
   },
   async headers() {

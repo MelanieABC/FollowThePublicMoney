@@ -28,11 +28,11 @@ export default function NotFound() {
             לדף הראשי
           </Link>
           <Link
-            href="/super-search"
+            href="/organizations"
             className="inline-flex items-center gap-2 rounded-lg border border-[rgb(46,46,46)] px-4 py-2.5 text-sm font-medium text-[rgb(163,163,163)] hover:text-white hover:border-[rgb(59,130,246)] transition-colors"
           >
             <Search className="h-4 w-4" />
-            חיפוש על
+            לרשימת העמותות
           </Link>
         </div>
       </div>
