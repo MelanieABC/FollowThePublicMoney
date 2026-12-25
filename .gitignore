@@ -1,0 +1,19 @@
+node_modules/
+.next/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+out/
+*.tsbuildinfo
+
+# Local IDE / agent settings
+.claude/
+.vscode/
+.idea/
+.vercel
+.cache/
+.agents/*
+!.agents/environment.json
+skills-lock.json
