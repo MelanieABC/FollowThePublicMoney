@@ -145,20 +145,29 @@ function DonorContent() {
           <BackIcon className="h-5 w-5" />
         </button>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 shrink-0">
-              {country ? (
-                <span className="text-2xl">{getCountryFlag(country)}</span>
-              ) : (
-                <User className="h-6 w-6 text-blue-500" />
-              )}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 shrink-0">
+                {country ? (
+                  <span className="text-2xl">{getCountryFlag(country)}</span>
+                ) : (
+                  <User className="h-6 w-6 text-blue-500" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{donorName}</h1>
+                {entityInfo && entityInfo.nameEn !== donorName && (
+                  <p className="text-sm text-muted-foreground">{entityInfo.nameEn}</p>
+                )}
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{donorName}</h1>
-              {entityInfo && entityInfo.nameEn !== donorName && (
-                <p className="text-sm text-muted-foreground">{entityInfo.nameEn}</p>
-              )}
-            </div>
+            <Link
+              href={`/network?focus=donor:${encodeURIComponent(donorId)}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 hover:text-blue-200 transition-colors shrink-0"
+            >
+              <Network className="h-3.5 w-3.5" />
+              {he ? "מפת קשרים" : "Connections"}
+            </Link>
           </div>
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-muted-foreground">
@@ -349,7 +358,7 @@ function DonorContent() {
             {he ? "מי מקבל" : "Who Receives"}
           </Link>
           <Link
-            href="/network"
+            href={`/network?focus=donor:${encodeURIComponent(donorId)}`}
             className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
           >
             <Network className="h-4 w-4" />

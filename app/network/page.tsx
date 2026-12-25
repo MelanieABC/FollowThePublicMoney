@@ -1,231 +1,338 @@
 "use client"
 
-import { useState, useMemo, useEffect, useRef, useCallback } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { DataProvider, useData } from "@/lib/data/data-provider"
 import { useLocale } from "@/lib/i18n/locale-context"
+import { buildFlowData } from "@/lib/data/donations"
+import { excludeStructuralOutliers } from "@/lib/data/concentration"
+import { getHeadlineEligibleDonations } from "@/lib/data/source-integrity"
 import {
-  buildNetworkData,
-  buildFlowData,
-  analyzeHiddenPaths,
-  detectSharedFundingClusters,
-  detectHubEntities,
-  findPathsBetweenNodes,
-} from "@/lib/data/donations"
+  buildCanonicalOverviewNetwork,
+  buildFocusedNetwork,
+  computeNetworkHubs,
+  computeSharedFunderGroups,
+  getEntityHrefFromNodeId,
+  parseFocusParam,
+  serializeFocusParam,
+  type NetworkFocus,
+} from "@/lib/data/network-explorer"
 import { NetworkGraph } from "@/components/charts/network-graph"
-import { FlowAnalysisPanel } from "@/components/charts/flow-analysis-panel"
 import { MoneyFlowSankey } from "@/components/charts/money-flow-sankey"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { CardDisclaimer } from "@/components/legal/legal-components"
+import { getCountryFlag } from "@/lib/data/countries"
 import { cn, formatCurrency } from "@/lib/utils"
 import type { NetworkNode } from "@/lib/data/types"
 import type { MultiOrgPerson } from "@/lib/data/people-network"
 import {
-  Users,
-  Building2,
-  Link2,
   AlertCircle,
-  Info,
-  Network,
+  ArrowLeft,
+  Building2,
   GitBranch,
-  BarChart3,
-  Route,
-  X,
-  PanelRightOpen,
-  PanelRightClose,
+  Link2,
+  Network,
+  Search,
+  Share2,
   UserSearch,
-  ExternalLink,
+  Users,
+  X,
+  Zap,
 } from "lucide-react"
-import { ENTITY_KIND, STATUS } from "@/lib/viz/palette"
 
-/** Measured on the snapshot: ≥5M keeps 94 donor→NGO links across 141 nodes,
- *  which reads; ≥1M is 526 links across 544 and turns into a hairball. The
- *  slider still reaches 1M for anyone who wants the long tail. */
-const DEFAULT_MIN_AMOUNT = 5_000_000
+type NetworkMode = "flow" | "circle"
+type DiscoveryTab = "people" | "shared" | "hubs"
 
-/** Breathing room under the canvas so the graph never runs to the window edge. */
 const BOTTOM_GUTTER = 24
-/** Below this the force layout has no room to separate anything. */
 const MIN_GRAPH_HEIGHT = 480
-
-type ViewTab = "network" | "flow" | "analysis"
 
 function NetworkContent() {
   const { donations, isLoading, error } = useData()
-  const { t, locale } = useLocale()
+  const { locale, isRTL } = useLocale()
+  const he = locale === "he"
+  const localeStr = he ? "he-IL" : "en-US"
+  const searchParams = useSearchParams()
+  const router = useRouter()
   const containerRef = useRef<HTMLDivElement>(null)
+  const pickerRef = useRef<HTMLDivElement>(null)
 
-  const [dimensions, setDimensions] = useState({ width: 800, height: 600 })
-  const [minAmount, setMinAmount] = useState(DEFAULT_MIN_AMOUNT)
+  const urlFocus = useMemo(() => parseFocusParam(searchParams.get("focus")), [searchParams])
+
+  const [mode, setMode] = useState<NetworkMode>(urlFocus ? "circle" : "flow")
+  const [focus, setFocus] = useState<NetworkFocus | null>(urlFocus)
+  const [fullNetworkMode, setFullNetworkMode] = useState(false)
+  const [includeOutliers, setIncludeOutliers] = useState(false)
+  const [minAmount, setMinAmount] = useState(5_000_000)
   const [selectedNode, setSelectedNode] = useState<NetworkNode | null>(null)
-  const [activeTab, setActiveTab] = useState<ViewTab>("network")
-  const [showAnalysisPanel, setShowAnalysisPanel] = useState(false)
+  const [discoveryTab, setDiscoveryTab] = useState<DiscoveryTab>("people")
 
-  // Path tracing state
-  const [tracingMode, setTracingMode] = useState(false)
-  const [traceSource, setTraceSource] = useState<NetworkNode | null>(null)
-  const [tracePath, setTracePath] = useState<string[]>([])
-  const [traceInfo, setTraceInfo] = useState<string | null>(null)
+  // Entity picker state
+  const [pickerQuery, setPickerQuery] = useState("")
+  const [pickerOpen, setPickerOpen] = useState(false)
 
-  // People layer state
+  // People layer (multi-org CEOs)
   const [peopleData, setPeopleData] = useState<MultiOrgPerson[]>([])
-  const [showPeople, setShowPeople] = useState(false)
 
-  // Highlighting state
-  const [highlightedNodeIds, setHighlightedNodeIds] = useState<Set<string>>(new Set())
+  // Container responsive sizing
+  const [dimensions, setDimensions] = useState({ width: 800, height: 540 })
 
-  // Update dimensions on resize
-  useEffect(() => {
-    const updateDimensions = () => {
-      if (!containerRef.current) return
-      const rect = containerRef.current.getBoundingClientRect()
-      // Measure the space actually left below the container's top edge rather
-      // than guessing a fixed 250px of chrome. The header, tabs and stat row
-      // vary with locale and wrapping, so a constant guess overflowed and the
-      // canvas was cut off at the bottom.
-      const available = window.innerHeight - rect.top - BOTTOM_GUTTER
-      setDimensions({
-        width: rect.width,
-        height: Math.max(MIN_GRAPH_HEIGHT, available),
-      })
-    }
-
-    updateDimensions()
-    window.addEventListener("resize", updateDimensions)
-    // The container also moves when the analysis panel opens or the legend
-    // wraps, which no resize event reports — observe the element itself.
-    const observer = new ResizeObserver(updateDimensions)
-    if (containerRef.current) observer.observe(containerRef.current)
-    return () => {
-      window.removeEventListener("resize", updateDimensions)
-      observer.disconnect()
-    }
-  }, [showAnalysisPanel])
-
-  // Fetch people network data
   useEffect(() => {
     fetch("/api/people-network")
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data.summary?.multiOrgCeos) {
+        if (data?.summary?.multiOrgCeos) {
           setPeopleData(data.summary.multiOrgCeos)
         }
       })
       .catch(() => {})
   }, [])
 
-  // Build network data (with optional people layer)
-  const networkData = useMemo(() => {
-    if (donations.length === 0) return { nodes: [], links: [] }
-    return buildNetworkData(donations, minAmount, showPeople ? peopleData : undefined)
-  }, [donations, minAmount, peopleData, showPeople])
-
-  // Build flow data
-  const flowData = useMemo(() => {
-    if (donations.length === 0) return { nodes: [], links: [] }
-    return buildFlowData(donations)
-  }, [donations])
-
-  // Hidden path analysis
-  const hiddenPaths = useMemo(() => {
-    if (donations.length === 0) return []
-    return analyzeHiddenPaths(donations, networkData)
-  }, [donations, networkData])
-
-  const clusters = useMemo(() => {
-    if (donations.length === 0) return []
-    return detectSharedFundingClusters(donations, 2)
-  }, [donations])
-
-  const hubs = useMemo(() => {
-    if (donations.length === 0) return []
-    return detectHubEntities(donations, 10)
-  }, [donations])
-
-  // Get stats
-  const stats = useMemo(() => {
-    const donorNodes = networkData.nodes.filter((n) => n.type === "donor")
-    const orgNodes = networkData.nodes.filter((n) => n.type === "organization")
-    const personNodes = networkData.nodes.filter((n) => n.type === "person")
-    return {
-      donors: donorNodes.length,
-      organizations: orgNodes.length,
-      people: personNodes.length,
-      connections: networkData.links.length,
+  // Sync URL ?focus= parameter when user navigates from detail pages
+  useEffect(() => {
+    if (urlFocus) {
+      setFocus(urlFocus)
+      setMode("circle")
+      setFullNetworkMode(false)
+      setSelectedNode(null)
     }
-  }, [networkData])
+  }, [urlFocus])
 
-  // Get connected nodes for selected node
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handleOutside)
+    return () => document.removeEventListener("mousedown", handleOutside)
+  }, [])
+
+  useEffect(() => {
+    const updateDimensions = () => {
+      if (!containerRef.current) return
+      const rect = containerRef.current.getBoundingClientRect()
+      const available = window.innerHeight - rect.top - BOTTOM_GUTTER
+      setDimensions({
+        width: Math.max(300, rect.width),
+        height: Math.max(MIN_GRAPH_HEIGHT, Math.min(680, available)),
+      })
+    }
+    updateDimensions()
+    window.addEventListener("resize", updateDimensions)
+    const observer = new ResizeObserver(updateDimensions)
+    if (containerRef.current) observer.observe(containerRef.current)
+    return () => {
+      window.removeEventListener("resize", updateDimensions)
+      observer.disconnect()
+    }
+  }, [mode, selectedNode])
+
+  // Clean civil-society baseline by default (excludes Holocaust restitution + ZeroW suspected error)
+  const activeDonations = useMemo(() => {
+    if (includeOutliers) return donations
+    return getHeadlineEligibleDonations(excludeStructuralOutliers(donations))
+  }, [donations, includeOutliers])
+
+  // Sankey flow data (clean by default)
+  const flowData = useMemo(() => {
+    if (activeDonations.length === 0) return { nodes: [], links: [] }
+    return buildFlowData(activeDonations)
+  }, [activeDonations])
+
+  // Searchable entities & quick focus pills
+  const { entityOptions, quickPills, defaultFocus } = useMemo(() => {
+    const donorTotals = new Map<
+      string,
+      { id: string; labelHe: string; labelEn: string; amount: number; country: string | null }
+    >()
+    const orgTotals = new Map<string, { id: string; label: string; amount: number }>()
+
+    for (const d of activeDonations) {
+      if (d.donorId) {
+        const cur = donorTotals.get(d.donorId) ?? {
+          id: d.donorId,
+          labelHe: d.donorNameHe || d.donorName,
+          labelEn: d.donorNameEn || d.donorName,
+          amount: 0,
+          country: d.donorCountry || null,
+        }
+        cur.amount += d.amountILS
+        donorTotals.set(d.donorId, cur)
+      }
+      if (d.recipientOrgNumber) {
+        const cur = orgTotals.get(d.recipientOrgNumber) ?? {
+          id: d.recipientOrgNumber,
+          label: d.recipientOrganization || d.recipientOrgNumber,
+          amount: 0,
+        }
+        cur.amount += d.amountILS
+        orgTotals.set(d.recipientOrgNumber, cur)
+      }
+    }
+
+    const topDonors = Array.from(donorTotals.values()).sort((a, b) => b.amount - a.amount)
+    const topOrgs = Array.from(orgTotals.values()).sort((a, b) => b.amount - a.amount)
+
+    const options: Array<{
+      key: string
+      focus: NetworkFocus
+      type: "donor" | "org" | "person"
+      label: string
+      sublabel: string
+      amount: number
+      flag?: string
+      searchText: string
+    }> = []
+
+    for (const d of topDonors) {
+      const label = he ? d.labelHe : d.labelEn
+      options.push({
+        key: `donor:${d.id}`,
+        focus: { type: "donor", id: d.id },
+        type: "donor",
+        label,
+        sublabel: he ? "תורם / מדינה" : "Donor / State",
+        amount: d.amount,
+        flag: d.country ? getCountryFlag(d.country) : undefined,
+        searchText: `${d.labelHe} ${d.labelEn} ${d.id}`.toLowerCase(),
+      })
+    }
+    for (const o of topOrgs) {
+      options.push({
+        key: `org:${o.id}`,
+        focus: { type: "org", id: o.id },
+        type: "org",
+        label: o.label,
+        sublabel: `ע״ר ${o.id}`,
+        amount: o.amount,
+        searchText: `${o.label} ${o.id}`.toLowerCase(),
+      })
+    }
+    for (const p of peopleData) {
+      options.push({
+        key: `person:${p.name}`,
+        focus: { type: "person", id: p.name },
+        type: "person",
+        label: p.name,
+        sublabel: he ? `${p.orgCount} עמותות` : `${p.orgCount} NGOs`,
+        amount: p.totalTurnover || 0,
+        searchText: `${p.name} ${p.organizations.map((o) => o.orgName).join(" ")}`.toLowerCase(),
+      })
+    }
+
+    const pills: Array<{ label: string; focus: NetworkFocus; flag?: string }> = []
+    for (const d of topDonors.slice(0, 2)) {
+      pills.push({
+        label: he ? d.labelHe : d.labelEn,
+        focus: { type: "donor", id: d.id },
+        flag: d.country ? getCountryFlag(d.country) : undefined,
+      })
+    }
+    for (const o of topOrgs.slice(0, 2)) {
+      pills.push({
+        label: o.label,
+        focus: { type: "org", id: o.id },
+      })
+    }
+    if (peopleData.length > 0) {
+      pills.push({
+        label: `${he ? "מנכ״ל: " : "CEO: "}${peopleData[0].name}`,
+        focus: { type: "person", id: peopleData[0].name },
+      })
+    }
+
+    const fallback: NetworkFocus | null = topOrgs[0]
+      ? { type: "org", id: topOrgs[0].id }
+      : topDonors[0]
+        ? { type: "donor", id: topDonors[0].id }
+        : null
+
+    return { entityOptions: options, quickPills: pills, defaultFocus: fallback }
+  }, [activeDonations, peopleData, he])
+
+  const pickerResults = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase()
+    if (!q) return entityOptions.slice(0, 6)
+    return entityOptions.filter((o) => o.searchText.includes(q)).slice(0, 7)
+  }, [entityOptions, pickerQuery])
+
+  const effectiveFocus = focus ?? defaultFocus
+
+  // Graph data for focused circle or optional full canonical network
+  const focusedResult = useMemo(() => {
+    if (!effectiveFocus || activeDonations.length === 0) return null
+    return buildFocusedNetwork(activeDonations, effectiveFocus, peopleData, locale)
+  }, [activeDonations, effectiveFocus, peopleData, locale])
+
+  const overviewNetwork = useMemo(() => {
+    if (!fullNetworkMode || activeDonations.length === 0) return { nodes: [], links: [] }
+    return buildCanonicalOverviewNetwork(activeDonations, minAmount, peopleData, locale)
+  }, [fullNetworkMode, activeDonations, minAmount, peopleData, locale])
+
+  const activeGraphData = useMemo(
+    () => (fullNetworkMode ? overviewNetwork : focusedResult?.data ?? { nodes: [], links: [] }),
+    [fullNetworkMode, overviewNetwork, focusedResult]
+  )
+
+  // Factual discovery datasets
+  const sharedGroups = useMemo(
+    () => computeSharedFunderGroups(activeDonations, 8),
+    [activeDonations]
+  )
+  const topHubs = useMemo(
+    () => computeNetworkHubs(activeDonations, 10),
+    [activeDonations]
+  )
+
+  // Highlight active focus node in focused circle mode
+  const highlightedIds = useMemo(() => {
+    if (fullNetworkMode || !focusedResult?.focusNodeId) return undefined
+    return new Set([focusedResult.focusNodeId])
+  }, [fullNetworkMode, focusedResult])
+
+  // Focus selection helper that also updates the URL cleanly
+  const applyFocus = useCallback(
+    (nextFocus: NetworkFocus) => {
+      setFocus(nextFocus)
+      setMode("circle")
+      setFullNetworkMode(false)
+      setSelectedNode(null)
+      setPickerOpen(false)
+      setPickerQuery("")
+      router.replace(`/network?focus=${encodeURIComponent(serializeFocusParam(nextFocus))}`, {
+        scroll: false,
+      })
+    },
+    [router]
+  )
+
+  const handleNodeClick = useCallback((node: NetworkNode) => {
+    setSelectedNode(node)
+  }, [])
+
+  // Direct neighbors of selected node
   const connectedNodes = useMemo(() => {
     if (!selectedNode) return []
-    const connectedIds = new Set<string>()
-    networkData.links.forEach((link) => {
-      if (link.source === selectedNode.id) connectedIds.add(link.target as string)
-      if (link.target === selectedNode.id) connectedIds.add(link.source as string)
-    })
-    return networkData.nodes.filter((n) => connectedIds.has(n.id))
-  }, [selectedNode, networkData])
-
-  // Handle node click (for path tracing source)
-  const handleNodeClick = useCallback((node: NetworkNode) => {
-    if (tracingMode && !traceSource) {
-      setTraceSource(node)
-      setHighlightedNodeIds(new Set([node.id]))
-      setTraceInfo(locale === "he" ? "Shift+לחץ על צומת יעד" : "Shift+click target node")
-    } else {
-      setSelectedNode(node)
+    const neighborIds = new Set<string>()
+    for (const l of activeGraphData.links) {
+      const src = typeof l.source === "object" ? (l.source as NetworkNode).id : String(l.source)
+      const tgt = typeof l.target === "object" ? (l.target as NetworkNode).id : String(l.target)
+      if (src === selectedNode.id) neighborIds.add(tgt)
+      if (tgt === selectedNode.id) neighborIds.add(src)
     }
-  }, [tracingMode, traceSource, locale])
-
-  // Handle shift+click for path tracing target
-  const handleNodeShiftClick = useCallback((node: NetworkNode) => {
-    if (!traceSource) return
-
-    const paths = findPathsBetweenNodes(networkData, traceSource.id, node.id, 3)
-    if (paths.length > 0) {
-      setTracePath(paths[0].path)
-      setHighlightedNodeIds(new Set(paths[0].path))
-      setTraceInfo(
-        locale === "he"
-          ? `נמצא נתיב עם ${paths[0].path.length - 1} חוליות — ${formatCurrency(paths[0].totalAmount, "ILS", "he-IL")}`
-          : `Path found: ${paths[0].path.length - 1} hops — ${formatCurrency(paths[0].totalAmount, "ILS", "en-US")}`
-      )
-    } else {
-      setTraceInfo(locale === "he" ? "לא נמצא נתיב בין הישויות" : "No path found between these entities")
-    }
-  }, [traceSource, networkData, locale])
-
-  // Clear trace
-  const clearTrace = useCallback(() => {
-    setTraceSource(null)
-    setTracePath([])
-    setTraceInfo(null)
-    setHighlightedNodeIds(new Set())
-  }, [])
-
-  // Toggle tracing mode
-  const toggleTracingMode = useCallback(() => {
-    if (tracingMode) {
-      clearTrace()
-    }
-    setTracingMode(!tracingMode)
-  }, [tracingMode, clearTrace])
-
-  // Handle highlight from analysis panel
-  const handleHighlightEntities = useCallback((nodeIds: string[]) => {
-    setHighlightedNodeIds(new Set(nodeIds))
-    setActiveTab("network")
-  }, [])
-
-  const handleClearHighlight = useCallback(() => {
-    setHighlightedNodeIds(new Set())
-  }, [])
+    return activeGraphData.nodes
+      .filter((n) => neighborIds.has(n.id))
+      .sort((a, b) => b.value - a.value)
+  }, [selectedNode, activeGraphData])
 
   if (isLoading) {
     return (
-      <div className="p-6">
-        <Skeleton className="h-8 w-48 mb-6" />
-        <Skeleton className="h-[600px] w-full rounded-xl" />
+      <div className="p-4 sm:p-6 space-y-5">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-[480px] w-full rounded-xl" />
       </div>
     )
   }
@@ -233,455 +340,631 @@ function NetworkContent() {
   if (error) {
     return (
       <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 p-6">
-        <div className="rounded-full bg-destructive/10 p-4">
-          <AlertCircle className="h-8 w-8 text-destructive" />
-        </div>
-        <div className="text-center">
-          <h3 className="text-lg font-semibold">{t.errors.loadingFailed}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
-        </div>
+        <AlertCircle className="h-8 w-8 text-destructive" />
+        <p className="text-muted-foreground">{error}</p>
       </div>
     )
   }
 
-  const viewTabs = [
-    { id: "network" as const, label: t.network.title, icon: Network },
-    { id: "flow" as const, label: t.network.moneyFlow, icon: GitBranch },
-    { id: "analysis" as const, label: t.network.analysis, icon: BarChart3 },
+  const selectedHref = selectedNode ? getEntityHrefFromNodeId(selectedNode.id) : null
+  const selectedDonorId =
+    selectedNode && selectedNode.id.startsWith("donor:") ? selectedNode.id.slice(6) : null
+
+  const discoveryTabs: Array<{ id: DiscoveryTab; label: string; count: number; icon: typeof Users }> = [
+    {
+      id: "people",
+      label: he ? "מנכ״לים ביותר מעמותה אחת" : "Multi-NGO CEOs",
+      count: peopleData.length,
+      icon: UserSearch,
+    },
+    {
+      id: "shared",
+      label: he ? "עמותות עם אותם תורמים" : "Shared Funders",
+      count: sharedGroups.length,
+      icon: Share2,
+    },
+    {
+      id: "hubs",
+      label: he ? "הגופים המקושרים ביותר" : "Most Connected",
+      count: topHubs.length,
+      icon: Zap,
+    },
   ]
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <div className="p-4 sm:p-6 space-y-5" dir={isRTL ? "rtl" : "ltr"}>
       {/* Header */}
-      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t.network.title}</h1>
-          <p className="text-muted-foreground">{t.network.subtitle}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {he ? "מפת קשרים וזרימת הכסף" : "Funding Map & Connections"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {he
+              ? "ראו מאיזו מדינה מגיע הכסף, באיזה מסלול, ואילו עמותות, תורמים ומנכ״לים קשורים זה לזה."
+              : "See where foreign money flows from, and explore how NGOs, funders, and CEOs connect."}
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {/* People layer toggle */}
-          {activeTab === "network" && (
+        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={includeOutliers}
+            onChange={(e) => setIncludeOutliers(e.target.checked)}
+            className="rounded border-border"
+          />
+          {he ? "כלול פיצויי שואה ושגיאת דיווח" : "Include Holocaust restitution & error row"}
+        </label>
+      </div>
+
+      {/* Mode Switcher + Focused Controls */}
+      <div className="rounded-xl border border-border bg-card p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-border bg-[rgb(12,12,12)] p-0.5 shrink-0">
             <button
-              onClick={() => setShowPeople(!showPeople)}
+              type="button"
+              onClick={() => {
+                setMode("flow")
+                setFullNetworkMode(false)
+              }}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                showPeople
-                  ? "border-pink-500/50 bg-pink-500/10 text-pink-400"
-                  : "border-input bg-secondary/50 text-muted-foreground hover:text-foreground"
+                "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                mode === "flow"
+                  ? "bg-blue-600 text-white"
+                  : "text-muted-foreground hover:text-white"
               )}
             >
-              <UserSearch className="h-3.5 w-3.5" />
-              {locale === "he" ? "מנכ״לים" : "CEOs"}
-              {stats.people > 0 && (
-                <span className="rounded-full bg-pink-500/20 px-1.5 py-0.5 text-[10px]">
-                  {stats.people}
-                </span>
-              )}
+              <GitBranch className="h-3.5 w-3.5" />
+              {he ? "זרימת הכסף (מדינה ← עמותה)" : "Money Flow (State → NGO)"}
             </button>
-          )}
-
-          {/* Path trace toggle */}
-          {activeTab === "network" && (
             <button
-              onClick={toggleTracingMode}
+              type="button"
+              onClick={() => setMode("circle")}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                tracingMode
-                  ? "border-orange-500/50 bg-orange-500/10 text-orange-400"
-                  : "border-input bg-secondary/50 text-muted-foreground hover:text-foreground"
+                "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                mode === "circle"
+                  ? "bg-blue-600 text-white"
+                  : "text-muted-foreground hover:text-white"
               )}
             >
-              <Route className="h-3.5 w-3.5" />
-              {t.network.pathTrace}
-            </button>
-          )}
-
-          {/* Analysis panel toggle */}
-          <button
-            onClick={() => setShowAnalysisPanel(!showAnalysisPanel)}
-            className={cn(
-              "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-              showAnalysisPanel
-                ? "border-primary/50 bg-primary/10 text-primary"
-                : "border-input bg-secondary/50 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {showAnalysisPanel ? (
-              <PanelRightClose className="h-3.5 w-3.5" />
-            ) : (
-              <PanelRightOpen className="h-3.5 w-3.5" />
-            )}
-            {t.network.flowAnalysis}
-            {hiddenPaths.length > 0 && (
-              <span className="rounded-full bg-red-500/20 px-1.5 py-0.5 text-[10px] text-red-400">
-                {hiddenPaths.length}
-              </span>
-            )}
-          </button>
-
-          {/* Min threshold filter (network tab only) */}
-          {activeTab === "network" && (
-            <label className="flex items-center gap-2 text-sm">
-              <span className="text-muted-foreground text-xs">
-                {locale === "he" ? "סף מינימלי:" : "Min threshold:"}
-              </span>
-              <select
-                value={minAmount}
-                onChange={(e) => setMinAmount(Number(e.target.value))}
-                className="rounded-lg border border-input bg-secondary/50 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value={100000}>100K</option>
-                <option value={500000}>500K</option>
-                <option value={1000000}>1M</option>
-                <option value={5000000}>5M</option>
-                <option value={10000000}>10M</option>
-              </select>
-            </label>
-          )}
-        </div>
-      </div>
-
-      {/* View tabs */}
-      <div className="mb-4 flex items-center gap-1 rounded-lg bg-muted/50 p-1 w-fit">
-        {viewTabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-              activeTab === tab.id
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <tab.icon className="h-3.5 w-3.5" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Stats bar */}
-      <div className="mb-4 flex flex-wrap gap-3">
-        <div className="flex items-center gap-2 rounded-lg bg-card px-3 py-1.5">
-          <Users className="h-3.5 w-3.5 text-primary" />
-          <span className="text-xs">
-            {stats.donors} {t.network.donors}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 rounded-lg bg-card px-3 py-1.5">
-          <Building2 className="h-3.5 w-3.5 text-success" />
-          <span className="text-xs">
-            {stats.organizations} {t.network.organizations}
-          </span>
-        </div>
-        {stats.people > 0 && (
-          <div className="flex items-center gap-2 rounded-lg bg-card px-3 py-1.5">
-            <UserSearch className="h-3.5 w-3.5 text-pink-400" />
-            <span className="text-xs">
-              {stats.people} {locale === "he" ? "מנכ״לים" : "CEOs"}
-            </span>
-          </div>
-        )}
-        <div className="flex items-center gap-2 rounded-lg bg-card px-3 py-1.5">
-          <Link2 className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs">
-            {stats.connections} {t.network.connections}
-          </span>
-        </div>
-        {hiddenPaths.length > 0 && (
-          <div className="flex items-center gap-2 rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-1.5">
-            <AlertCircle className="h-3.5 w-3.5 text-red-400" />
-            <span className="text-xs text-red-400">
-              {hiddenPaths.length} {locale === "he" ? "נתיבים מוסתרים" : "hidden paths"}
-            </span>
-          </div>
-        )}
-
-        {/* Trace info */}
-        {traceInfo && (
-          <div className="flex items-center gap-2 rounded-lg bg-orange-500/10 border border-orange-500/20 px-3 py-1.5">
-            <Route className="h-3.5 w-3.5 text-orange-400" />
-            <span className="text-xs text-orange-300">{traceInfo}</span>
-            <button onClick={clearTrace} className="ml-1">
-              <X className="h-3 w-3 text-orange-400 hover:text-orange-300" />
+              <Network className="h-3.5 w-3.5" />
+              {he ? "מעגל קשרים ממוקד" : "Focused Circle"}
             </button>
           </div>
-        )}
-      </div>
 
-      {/* Main content */}
-      <div className="flex flex-col lg:flex-row flex-1 gap-4">
-        {/* Graph / Flow / Analysis area */}
-        <Card elevate={false} className="flex-1 overflow-hidden" ref={containerRef}>
-          <CardContent className="p-0">
-            {activeTab === "network" && (
-              <>
-                {networkData.nodes.length > 0 ? (
-                  <NetworkGraph
-                    data={networkData}
-                    width={(showAnalysisPanel ? dimensions.width - 320 : dimensions.width) - 2}
-                    height={dimensions.height}
-                    onNodeClick={handleNodeClick}
-                    highlightedNodeIds={highlightedNodeIds.size > 0 ? highlightedNodeIds : undefined}
-                    tracePath={tracePath.length > 0 ? tracePath : undefined}
-                    tracingMode={tracingMode}
-                    onNodeShiftClick={handleNodeShiftClick}
-                  />
-                ) : (
-                  <div className="flex h-[500px] items-center justify-center text-muted-foreground">
-                    {locale === "he"
-                      ? "אין מספיק נתונים להצגה. נסה להוריד את הסף המינימלי."
-                      : "Not enough data to display. Try lowering the minimum threshold."}
-                  </div>
+          {mode === "circle" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFullNetworkMode((v) => !v)
+                  setSelectedNode(null)
+                }}
+                className={cn(
+                  "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                  fullNetworkMode
+                    ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                    : "border-border bg-[rgb(14,14,14)] text-muted-foreground hover:text-white"
                 )}
-              </>
-            )}
+              >
+                {fullNetworkMode
+                  ? he
+                    ? "חזרה למעגל ממוקד"
+                    : "Back to focused circle"
+                  : he
+                    ? "תצוגת רשת מלאה"
+                    : "Full network view"}
+              </button>
 
-            {activeTab === "flow" && (
-              <MoneyFlowSankey
-                data={flowData}
+              {fullNetworkMode && (
+                <select
+                  value={minAmount}
+                  onChange={(e) => setMinAmount(Number(e.target.value))}
+                  className="rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                  aria-label={he ? "סף מינימלי" : "Minimum threshold"}
+                >
+                  <option value={1_000_000}>{he ? "מעל ₪1M" : "Above ₪1M"}</option>
+                  <option value={5_000_000}>{he ? "מעל ₪5M" : "Above ₪5M"}</option>
+                  <option value={10_000_000}>{he ? "מעל ₪10M" : "Above ₪10M"}</option>
+                </select>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Inline Entity Picker & Quick Pills (circle mode) */}
+        {mode === "circle" && !fullNetworkMode && (
+          <div className="pt-2.5 border-t border-border/70 space-y-2.5">
+            <div ref={pickerRef} className="relative max-w-lg">
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={pickerQuery}
+                onFocus={() => setPickerOpen(true)}
+                onChange={(e) => {
+                  setPickerQuery(e.target.value)
+                  setPickerOpen(true)
+                }}
+                placeholder={
+                  he
+                    ? "חפשו עמותה, מדינה או מנכ״ל כדי לראות את מעגל הקשרים..."
+                    : "Search an NGO, donor state, or CEO to focus their circle..."
+                }
+                className="w-full rounded-lg border border-input bg-background py-1.5 ps-8 pe-8 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              {pickerQuery && (
+                <button
+                  type="button"
+                  onClick={() => setPickerQuery("")}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                  aria-label={he ? "נקה" : "Clear"}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {pickerOpen && pickerResults.length > 0 && (
+                <div className="absolute inset-x-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-border bg-[rgb(16,18,22)] shadow-2xl shadow-black/60 divide-y divide-border/60">
+                  {pickerResults.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => applyFocus(opt.focus)}
+                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-start text-xs hover:bg-blue-500/10 transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-muted-foreground shrink-0">
+                          {opt.flag ? opt.flag : opt.type === "org" ? "🏢" : opt.type === "person" ? "👤" : "🌍"}
+                        </span>
+                        <span className="truncate font-medium text-white">{opt.label}</span>
+                        <span className="text-[11px] text-muted-foreground shrink-0">{opt.sublabel}</span>
+                      </div>
+                      {opt.amount > 0 && (
+                        <span className="tabular-nums text-neutral-300 shrink-0">
+                          {formatCurrency(opt.amount, "ILS", localeStr)}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {quickPills.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground shrink-0">
+                  {he ? "מיקוד מהיר:" : "Quick focus:"}
+                </span>
+                {quickPills.map((pill) => {
+                  const isActive =
+                    effectiveFocus?.type === pill.focus.type && effectiveFocus?.id === pill.focus.id
+                  return (
+                    <button
+                      key={`${pill.focus.type}:${pill.focus.id}`}
+                      type="button"
+                      onClick={() => applyFocus(pill.focus)}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                        isActive
+                          ? "border-blue-400/60 bg-blue-500/15 text-blue-200 font-medium"
+                          : "border-border bg-[rgb(14,14,14)] text-muted-foreground hover:text-white"
+                      )}
+                    >
+                      {pill.flag && <span aria-hidden="true">{pill.flag}</span>}
+                      <span className="truncate max-w-[180px]">{pill.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Main Visualization + Selected Node Card */}
+      <div className="flex flex-col lg:flex-row gap-4">
+        <Card elevate={false} className="flex-1 overflow-hidden min-w-0" ref={containerRef}>
+          {mode === "circle" && !fullNetworkMode && focusedResult && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[rgb(14,14,14)] px-4 py-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link2 className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                <span className="font-semibold text-white truncate">{focusedResult.focusLabel}</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {he
+                    ? `· ${focusedResult.neighborCount} קשרים ישירים ומשניים`
+                    : `· ${focusedResult.neighborCount} connected nodes`}
+                </span>
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                {he ? "לחצו על כל נקודה כדי לראות פרטים וקישור לתיק" : "Click any node for details & profile link"}
+              </span>
+            </div>
+          )}
+
+          <CardContent className="p-0">
+            {mode === "flow" ? (
+              <div className="overflow-x-auto">
+                <MoneyFlowSankey
+                  data={flowData}
+                  width={Math.max(640, dimensions.width - 2)}
+                  height={dimensions.height}
+                />
+              </div>
+            ) : activeGraphData.nodes.length > 0 ? (
+              <NetworkGraph
+                data={activeGraphData}
                 width={dimensions.width - 2}
                 height={dimensions.height}
+                onNodeClick={handleNodeClick}
+                highlightedNodeIds={highlightedIds}
               />
-            )}
-
-            {activeTab === "analysis" && (
-              <div className="p-6">
-                <FlowAnalysisPanel
-                  hiddenPaths={hiddenPaths}
-                  clusters={clusters}
-                  hubs={hubs}
-                  onHighlightEntities={handleHighlightEntities}
-                  onClearHighlight={handleClearHighlight}
-                />
+            ) : (
+              <div className="flex h-[420px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                {he
+                  ? "לא נמצאו קשרים להצגה עבור הבחירה הנוכחית. נסו לבחור עמותה או מדינה אחרת."
+                  : "No connections to show for this selection. Try another NGO or donor."}
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Analysis side panel (collapsible) */}
-        {showAnalysisPanel && activeTab === "network" && (
-          <Card className="w-full lg:w-80 shrink-0 overflow-hidden max-h-[50vh] lg:max-h-none overflow-y-auto">
-            <CardHeader className="pb-2 px-3 pt-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm">{t.network.flowAnalysis}</CardTitle>
+        {/* Selected Node Details Side Card */}
+        {mode === "circle" && selectedNode && (
+          <Card className="w-full lg:w-80 shrink-0 self-start">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span
+                    className={cn(
+                      "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium mb-1",
+                      selectedNode.type === "donor"
+                        ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
+                        : selectedNode.type === "person"
+                          ? "border-pink-500/30 bg-pink-500/10 text-pink-300"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    )}
+                  >
+                    {selectedNode.type === "donor"
+                      ? he
+                        ? "תורם"
+                        : "Donor"
+                      : selectedNode.type === "person"
+                        ? he
+                          ? "מנכ״ל"
+                          : "CEO"
+                        : he
+                          ? "עמותה"
+                          : "NGO"}
+                  </span>
+                  <CardTitle className="text-base leading-snug">{selectedNode.label}</CardTitle>
+                </div>
                 <button
-                  onClick={() => setShowAnalysisPanel(false)}
-                  className="rounded-md p-1 text-muted-foreground hover:text-foreground transition-colors"
+                  type="button"
+                  onClick={() => setSelectedNode(null)}
+                  className="rounded-md p-1 text-muted-foreground hover:text-white shrink-0"
+                  aria-label={he ? "סגור" : "Close"}
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </CardHeader>
-            <CardContent className="p-0 h-[calc(100%-44px)]">
-              <FlowAnalysisPanel
-                hiddenPaths={hiddenPaths}
-                clusters={clusters}
-                hubs={hubs}
-                onHighlightEntities={handleHighlightEntities}
-                onClearHighlight={handleClearHighlight}
-              />
-            </CardContent>
-          </Card>
-        )}
 
-        {/* Node details panel */}
-        {selectedNode && !showAnalysisPanel && activeTab === "network" && (
-          <Card className="w-full lg:w-80 shrink-0">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground">
+            <CardContent className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-border bg-[rgb(14,14,14)] p-2.5">
+                  <p className="text-muted-foreground">
+                    {selectedNode.type === "person"
+                      ? he
+                        ? "מחזור משותף"
+                        : "Combined turnover"
+                      : he
+                        ? "סכום במעגל"
+                        : "Circle total"}
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-white">
+                    {formatCurrency(selectedNode.value, "ILS", localeStr)}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-[rgb(14,14,14)] p-2.5">
+                  <p className="text-muted-foreground">
+                    {selectedNode.type === "person"
+                      ? he
+                        ? "עמותות"
+                        : "NGOs"
+                      : he
+                        ? "דיווחים"
+                        : "Filings"}
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-white">
+                    {selectedNode.count.toLocaleString(localeStr)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Action buttons */}
+              <div className="space-y-2">
+                {selectedHref && (
+                  <Link
+                    href={selectedHref}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 transition-colors"
+                  >
                     {selectedNode.type === "donor"
-                      ? locale === "he" ? "תורם" : "Donor"
-                      : selectedNode.type === "person"
-                        ? locale === "he" ? "מנכ״ל" : "CEO"
-                        : locale === "he" ? "ארגון" : "Organization"}
-                  </p>
-                  <CardTitle className="text-base">{selectedNode.label}</CardTitle>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div
-                    className={cn(
-                      "rounded-full p-2",
-                      selectedNode.type === "donor"
-                        ? "bg-primary/10 text-primary"
-                        : selectedNode.type === "person"
-                          ? "bg-pink-500/10 text-pink-400"
-                          : "bg-success/10 text-success"
-                    )}
-                  >
-                    {selectedNode.type === "donor" ? (
-                      <Users className="h-4 w-4" />
-                    ) : selectedNode.type === "person" ? (
-                      <UserSearch className="h-4 w-4" />
-                    ) : (
-                      <Building2 className="h-4 w-4" />
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setSelectedNode(null)}
-                    className="rounded-md p-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Stats */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-lg bg-muted/50 p-3">
-                  <p className="text-xs text-muted-foreground">
-                    {selectedNode.type === "person"
-                      ? (locale === "he" ? "מחזור/כסף זר" : "Turnover/Foreign")
-                      : (locale === "he" ? "סה״כ" : "Total")}
-                  </p>
-                  <p className="text-sm font-semibold">
-                    {formatCurrency(
-                      selectedNode.value,
-                      "ILS",
-                      locale === "he" ? "he-IL" : "en-US"
-                    )}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-muted/50 p-3">
-                  <p className="text-xs text-muted-foreground">
-                    {selectedNode.type === "person"
-                      ? (locale === "he" ? "עמותות" : "Organizations")
-                      : (locale === "he" ? "תרומות" : "Donations")}
-                  </p>
-                  <p className="text-sm font-semibold">{selectedNode.count}</p>
-                </div>
-              </div>
+                      ? he
+                        ? "לתיק התורם המלא"
+                        : "Open full donor profile"
+                      : he
+                        ? "לתיק העמותה המלא"
+                        : "Open full NGO profile"}
+                    <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-0 ltr:rotate-180" />
+                  </Link>
+                )}
 
-              {/* View entity details */}
-              {selectedNode.type === "organization" && (
-                <Link
-                  href={`/organizations/${selectedNode.id}`}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs font-medium text-blue-400 hover:bg-blue-500/10 transition-colors"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === "he" ? "צפה בפרטי הארגון" : "View Organization Details"}
-                </Link>
-              )}
-              {selectedNode.type === "donor" && (
-                <Link
-                  href={`/donors/${selectedNode.id}`}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs font-medium text-blue-400 hover:bg-blue-500/10 transition-colors"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === "he" ? "צפה בפרטי התורם" : "View Donor Details"}
-                </Link>
-              )}
-              {selectedNode.type === "person" && (
-                <Link
-                  href="/organizations"
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs font-medium text-blue-400 hover:bg-blue-500/10 transition-colors"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {locale === "he" ? "לרשימת העמותות" : "Browse Organizations"}
-                </Link>
-              )}
+                {selectedDonorId && (
+                  <Link
+                    href={`/organizations?donor=${encodeURIComponent(selectedDonorId)}`}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-[rgb(16,16,16)] px-3 py-2 font-medium text-emerald-300 hover:bg-accent/40 transition-colors"
+                  >
+                    {he ? "הצג את כל העמותות שמימן" : "View all funded NGOs"}
+                  </Link>
+                )}
 
-              {/* Trace from this node */}
-              {!tracingMode && (
                 <button
+                  type="button"
                   onClick={() => {
-                    setTracingMode(true)
-                    setTraceSource(selectedNode)
-                    setHighlightedNodeIds(new Set([selectedNode.id]))
-                    setTraceInfo(
-                      locale === "he"
-                        ? `מקור: ${selectedNode.label} — Shift+לחץ על צומת יעד`
-                        : `Source: ${selectedNode.label} — Shift+click target`
-                    )
+                    if (selectedNode.id.startsWith("org:")) {
+                      applyFocus({ type: "org", id: selectedNode.id.slice(4) })
+                    } else if (selectedNode.id.startsWith("donor:")) {
+                      applyFocus({ type: "donor", id: selectedNode.id.slice(6) })
+                    } else if (selectedNode.id.startsWith("person:")) {
+                      applyFocus({ type: "person", id: selectedNode.id.slice(7) })
+                    }
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/5 px-3 py-2 text-xs font-medium text-orange-400 hover:bg-orange-500/10 transition-colors"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-[rgb(16,16,16)] px-3 py-2 font-medium text-neutral-200 hover:text-white hover:bg-accent/40 transition-colors"
                 >
-                  <Route className="h-3.5 w-3.5" />
-                  {locale === "he" ? "מעקב נתיב מצומת זה" : "Trace paths from this node"}
+                  <Network className="h-3.5 w-3.5" />
+                  {he ? "מקד את המפה בישות זו" : "Focus circle on this entity"}
                 </button>
-              )}
-
-              {/* Connected nodes */}
-              <div>
-                <p className="mb-2 text-sm font-medium">
-                  {t.network.relatedEntities} ({connectedNodes.length})
-                </p>
-                <div className="max-h-[300px] space-y-1 overflow-y-auto">
-                  {connectedNodes.slice(0, 20).map((node) => (
-                    <button
-                      key={node.id}
-                      onClick={() => setSelectedNode(node)}
-                      className="flex w-full items-center gap-2 rounded-lg p-2 text-start text-sm hover:bg-accent"
-                    >
-                      {node.type === "donor" ? (
-                        <Users className="h-3 w-3 text-primary" />
-                      ) : node.type === "person" ? (
-                        <UserSearch className="h-3 w-3 text-pink-400" />
-                      ) : (
-                        <Building2 className="h-3 w-3 text-success" />
-                      )}
-                      <span className="flex-1 truncate">{node.label}</span>
-                    </button>
-                  ))}
-                </div>
               </div>
+
+              {/* Direct connections */}
+              {connectedNodes.length > 0 && (
+                <div className="space-y-1.5 border-t border-border/70 pt-3">
+                  <p className="font-semibold text-neutral-300">
+                    {he
+                      ? `קשרים ישירים (${connectedNodes.length})`
+                      : `Direct connections (${connectedNodes.length})`}
+                  </p>
+                  <div className="max-h-56 overflow-y-auto space-y-1">
+                    {connectedNodes.slice(0, 15).map((node) => (
+                      <button
+                        key={node.id}
+                        type="button"
+                        onClick={() => setSelectedNode(node)}
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start hover:bg-accent/40 transition-colors"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          {node.type === "donor" ? (
+                            <Users className="h-3 w-3 text-sky-400 shrink-0" />
+                          ) : node.type === "person" ? (
+                            <UserSearch className="h-3 w-3 text-pink-400 shrink-0" />
+                          ) : (
+                            <Building2 className="h-3 w-3 text-emerald-400 shrink-0" />
+                          )}
+                          <span className="truncate text-neutral-200">{node.label}</span>
+                        </span>
+                        {node.value > 0 && (
+                          <span className="tabular-nums text-muted-foreground shrink-0">
+                            {formatCurrency(node.value, "ILS", localeStr)}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}
       </div>
 
-      {/* Legend */}
-      <div className="mt-4 flex items-center justify-center gap-6 text-sm text-muted-foreground">
-        {/* Swatches read from the same source the canvas draws from, so the
-            legend can never drift out of sync with the marks. */}
-        <div className="flex items-center gap-2">
-          <div
-            className="h-3 w-3 rounded-full"
-            style={{ background: ENTITY_KIND.donor.color }}
-          />
-          <span>{locale === "he" ? "תורם זר" : "Foreign donor"}</span>
+      {/* 3 Factual Discovery Tabs Below the Visual */}
+      <section className="space-y-3 pt-2">
+        <div>
+          <h2 className="text-lg font-semibold text-white">
+            {he ? "קשרים מעניינים מהנתונים" : "Notable Factual Connections"}
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {he
+              ? "לחצו על כל פריט כדי למקד עליו את מעגל הקשרים למעלה."
+              : "Click any item below to focus its circle in the map above."}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div
-            className="h-3 w-3 rounded-full"
-            style={{ background: ENTITY_KIND.org.color }}
-          />
-          <span>{locale === "he" ? "עמותה מקבלת" : "Recipient NGO"}</span>
+
+        <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-0.5">
+          {discoveryTabs.map((tab) => {
+            const Icon = tab.icon
+            const active = discoveryTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setDiscoveryTab(tab.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
+                  active
+                    ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
+                    : "border-border bg-card text-muted-foreground hover:text-white"
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tab.label}
+                <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] tabular-nums">
+                  {tab.count}
+                </span>
+              </button>
+            )
+          })}
         </div>
-        {showPeople && stats.people > 0 && (
-          <div className="flex items-center gap-2">
-            <div
-              className="h-3 w-3 rotate-45"
-              style={{ background: ENTITY_KIND.person.color }}
-            />
-            <span>{locale === "he" ? "מנכ״ל" : "CEO"}</span>
+
+        {/* Tab 1: Multi-NGO CEOs */}
+        {discoveryTab === "people" && (
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {peopleData.length === 0 ? (
+              <Card className="col-span-full p-6 text-center text-xs text-muted-foreground">
+                {he
+                  ? "נתוני מנכ״לים נטענים ממפתח התקציב או שאינם זמינים כרגע."
+                  : "Multi-NGO CEO data is loading from Open Budget or currently unavailable."}
+              </Card>
+            ) : (
+              peopleData.slice(0, 9).map((person) => (
+                <button
+                  key={person.name}
+                  type="button"
+                  onClick={() => applyFocus({ type: "person", id: person.name })}
+                  className="text-start rounded-xl border border-border bg-card p-4 hover:border-pink-400/50 hover:bg-[rgb(24,22,26)] transition-colors space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserSearch className="h-4 w-4 text-pink-400 shrink-0" />
+                      <span className="text-sm font-semibold text-white truncate">{person.name}</span>
+                    </div>
+                    <span className="rounded-full bg-pink-500/15 px-2 py-0.5 text-[10px] font-medium text-pink-300 shrink-0 tabular-nums">
+                      {person.orgCount} {he ? "עמותות" : "NGOs"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {person.organizations.slice(0, 3).map((org) => (
+                      <span
+                        key={org.orgId}
+                        className="rounded border border-border bg-[rgb(14,14,14)] px-2 py-0.5 text-[11px] text-neutral-300 truncate max-w-full"
+                      >
+                        {org.orgName}
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              ))
+            )}
           </div>
         )}
-        {tracingMode && (
-          <div className="flex items-center gap-2">
-            <div className="h-3 w-3 rounded-full" style={{ background: STATUS.serious }} />
-            <span>{locale === "he" ? "נתיב מעקב" : "Traced path"}</span>
+
+        {/* Tab 2: NGOs sharing the same foreign funders */}
+        {discoveryTab === "shared" && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {sharedGroups.length === 0 ? (
+              <Card className="col-span-full p-6 text-center text-xs text-muted-foreground">
+                {he ? "לא נמצאו אשכולות משותפים בסינון הנוכחי." : "No shared-funder groups found."}
+              </Card>
+            ) : (
+              sharedGroups.map((group) => (
+                <Card key={group.id} className="p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-muted-foreground">
+                        {he ? "תורמים משותפים:" : "Shared funders:"}
+                      </span>
+                      {group.sharedDonors.map((d) => (
+                        <button
+                          key={d.donorId}
+                          type="button"
+                          onClick={() => applyFocus({ type: "donor", id: d.donorId })}
+                          className="rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 font-medium text-sky-200 hover:bg-sky-500/20"
+                        >
+                          {he ? d.nameHe : d.nameEn}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="font-semibold tabular-nums text-white">
+                      {formatCurrency(group.totalAmountILS, "ILS", localeStr)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.orgs.map((o) => (
+                      <button
+                        key={o.orgNumber}
+                        type="button"
+                        onClick={() => applyFocus({ type: "org", id: o.orgNumber })}
+                        className="rounded border border-border bg-[rgb(14,14,14)] px-2.5 py-1 text-neutral-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+                      >
+                        {o.orgName}
+                      </button>
+                    ))}
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         )}
-        <div className="flex items-center gap-2">
-          <Info className="h-3 w-3" />
-          <span>{t.network.nodeSize}</span>
-        </div>
-      </div>
+
+        {/* Tab 3: Most connected entities */}
+        {discoveryTab === "hubs" && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {topHubs.map((hub, idx) => (
+              <button
+                key={hub.nodeId}
+                type="button"
+                onClick={() => applyFocus(hub.focus)}
+                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 text-start hover:border-blue-500/45 hover:bg-[rgb(24,24,24)] transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-5 text-xs font-mono tabular-nums text-muted-foreground shrink-0">
+                    #{idx + 1}
+                  </span>
+                  {hub.country ? (
+                    <span className="text-lg shrink-0" aria-hidden="true">
+                      {getCountryFlag(hub.country)}
+                    </span>
+                  ) : hub.type === "donor" ? (
+                    <Users className="h-4 w-4 text-sky-400 shrink-0" />
+                  ) : (
+                    <Building2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">
+                      {he ? hub.labelHe : hub.labelEn}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {hub.type === "donor"
+                        ? he
+                          ? `מקושר ל-${hub.connectionCount} עמותות`
+                          : `Connected to ${hub.connectionCount} NGOs`
+                        : he
+                          ? `מקושרת ל-${hub.connectionCount} תורמים`
+                          : `Connected to ${hub.connectionCount} funders`}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold tabular-nums text-neutral-200 shrink-0">
+                  {formatCurrency(hub.totalAmountILS, "ILS", localeStr)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <CardDisclaimer />
     </div>
   )
 }
 
-
+function NetworkFallback() {
+  return (
+    <div className="p-4 sm:p-6 space-y-5">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-[480px] w-full rounded-xl" />
+    </div>
+  )
+}
 
 export default function NetworkPage() {
   return (
     <DataProvider>
-      <NetworkContent />
+      <Suspense fallback={<NetworkFallback />}>
+        <NetworkContent />
+      </Suspense>
     </DataProvider>
   )
 }

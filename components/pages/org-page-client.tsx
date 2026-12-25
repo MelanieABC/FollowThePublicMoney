@@ -245,15 +245,24 @@ function OrganizationContent() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowSources((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[rgb(16,16,16)] px-3 py-1.5 text-xs text-muted-foreground hover:text-white transition-colors shrink-0"
-              aria-expanded={showSources}
-            >
-              {he ? "פירוט מקורות" : "Source details"}
-              {showSources ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href={`/network?focus=org:${encodeURIComponent(orgId)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 hover:text-blue-200 transition-colors shrink-0"
+              >
+                <Network className="h-3.5 w-3.5" />
+                {he ? "מפת קשרים" : "Connections"}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowSources((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[rgb(16,16,16)] px-3 py-1.5 text-xs text-muted-foreground hover:text-white transition-colors shrink-0"
+                aria-expanded={showSources}
+              >
+                {he ? "פירוט מקורות" : "Source details"}
+                {showSources ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
 
           {/* Organization details */}
@@ -561,7 +570,7 @@ function OrganizationContent() {
             {he ? "מי מממן" : "Who Funds"}
           </Link>
           <Link
-            href="/network"
+            href={`/network?focus=org:${encodeURIComponent(orgId)}`}
             className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground hover:text-white hover:border-blue-500/50 transition-colors"
           >
             <Network className="h-4 w-4" />
